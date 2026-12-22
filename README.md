@@ -196,11 +196,29 @@ rules in `src/auto-update-rules.ts`.
 - **Failure:** stop, keep the steps; the next night tries once more; a
   second failure pauses until someone presses *Opnieuw proberen*.
 - **Token not remembered:** no automatic updates; the page warns.
-- `GET /api/auto-update` → `{ ok, reason?, postponedUntil?, lastUpdate?, … }`
-  (reason: `token`, `paused`, `failed`, `postponed`, `channel`,
-  `selfHosted`, `notInstalled`) - for the console through the bff;
+- `GET /api/auto-update` → `{ ok, reason?, postponedUntil?, lastUpdate?,
+  platform, composeWaitingSince, … }` (reason: `token`, `schedule`,
+  `composeTimer`, `paused`, `failed`, `postponed`, `channel`,
+  `notInstalled`) - for the console through the bff;
   `POST /api/auto-update` `{ postponeDays | timeZone | updatedMail | resume }`.
-- Kubernetes / compose: not yet.
+- **Self-hosted** (Kubernetes, Docker, compose; `auto-update-local.ts`): no
+  cron, no Durable Object - the Node installer runs a timer itself (every
+  10 minutes, and 5 s after start) calling the same tick; a running update
+  goes step after step in the same process (a "retry" waits 15 s, up to 60
+  per step). After `installer:self` the old process stops and the new
+  installer picks the update up at its first tick (not up within 30
+  minutes: the update fails). The quiet check and the mails go over the
+  network to `<instance>-backend:8080` / `<instance>-mailer:8080`; the
+  backend gets `INSTALLER_INTERNAL_KEY` there too. Kubernetes: the chart's
+  service account; Docker: the socket; no token involved.
+- **Compose mode:** the installer can't start containers, so in the quiet
+  window it writes compose.yaml (`compose:write`) and `compose:apply` waits
+  for the host: a timer there runs `docker compose up -d` (or
+  `COMPOSE_COMMAND`) every 10 minutes in the folder - a no-op when nothing
+  changed. The page shows the cron line and a systemd service + timer, with
+  the folder from `COMPOSE_HOST_DIR` (passed on to the installer's next
+  container). Not applied after 1 hour: reason `composeTimer`; after 24
+  hours one mail. The update stays running and completes when applied.
 
 ## Filling in a login provider
 

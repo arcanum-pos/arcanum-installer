@@ -343,6 +343,13 @@ const render = (lang: Locale, p: Messages['page'], texts: string) => /* html */ 
       <h2>${p.autoTitle}</h2>
       <p class="soft">${p.autoIntro}</p>
       <div data-auto-lines style="display:grid;gap:4px"></div>
+      <div data-auto-compose class="hidden" style="display:grid;gap:6px">
+        <p class="soft" data-auto-compose-hint></p>
+        <pre data-auto-compose-cron></pre>
+        <p class="soft" data-auto-compose-systemd-hint></p>
+        <pre data-auto-compose-service></pre>
+        <pre data-auto-compose-timer></pre>
+      </div>
       <div data-auto-token class="hidden"><button type="button" class="secondary" data-auto-remember>${p.autoRememberToken}</button></div>
       <div data-auto-resume class="hidden"><button type="button" data-auto-resume-button>${p.autoResume}</button></div>
       <div data-auto-settings style="display:grid;gap:6px">
@@ -921,14 +928,15 @@ function renderAuto() {
   box.classList.toggle('hidden', !a || !status || !status.installed);
   if (!a) return;
   const lines = [];
-  const unsupported = a.reason === 'selfHosted' || a.reason === 'channel';
-  if (a.reason === 'selfHosted') lines.push(M.autoSelfHosted);
+  const unsupported = a.reason === 'channel';
   if (a.reason === 'channel') lines.push(M.autoDevChannel);
   if (a.reason === 'token') lines.push(M.autoToken);
+  let composeLine = null;
   const scheduleLine = a.reason === 'schedule' ? fmt(M.autoSchedule, { detail: a.scheduleError || '' }) : null;
   if (scheduleLine) lines.push(scheduleLine);
   if (!unsupported) {
-    if (a.running) lines.push(fmt(M.autoRunning, { version: a.running.version, at: fmtDate(a.running.startedAt) }));
+    if (a.running && a.composeWaitingSince) lines.push(composeLine = fmt(a.reason === 'composeTimer' ? M.autoComposeTimer : M.autoComposeWaiting, { version: a.running.version, since: fmtDate(a.composeWaitingSince), command: a.compose ? a.compose.command : '' }));
+    else if (a.running) lines.push(fmt(M.autoRunning, { version: a.running.version, at: fmtDate(a.running.startedAt) }));
     else if (a.pending) lines.push(a.pending.installFrom && Date.parse(a.pending.installFrom) > Date.now() ? fmt(M.autoPending, { version: a.pending.version, from: fmtDate(a.pending.installFrom) }) : fmt(M.autoPendingNow, { version: a.pending.version }));
     else lines.push(M.autoUpToDate);
     lines.push(fmt(M.autoWindow, { start: a.window.start, end: a.window.end, tz: a.timeZone, next: fmtDate(a.nextWindow) }));
@@ -941,7 +949,16 @@ function renderAuto() {
     if (!a.mailConfigured) lines.push(M.autoNoMail);
   }
   const el = $('[data-auto-lines]'); el.innerHTML = '';
-  for (const text of lines) { const line = document.createElement('p'); line.textContent = text; line.style.margin = '0'; if (text === M.autoToken || text === M.autoPaused || text === scheduleLine) line.className = 'error'; el.append(line); }
+  for (const text of lines) { const line = document.createElement('p'); line.textContent = text; line.style.margin = '0'; if (text === M.autoToken || text === M.autoPaused || text === scheduleLine || (text === composeLine && a.reason === 'composeTimer')) line.className = 'error'; el.append(line); }
+  // Compose: what the owner's machine runs every 10 minutes (cron, or systemd).
+  $('[data-auto-compose]').classList.toggle('hidden', !a.compose);
+  if (a.compose) {
+    $('[data-auto-compose-hint]').textContent = fmt(M.autoComposeHint, { command: a.compose.command });
+    $('[data-auto-compose-cron]').textContent = a.compose.cron;
+    $('[data-auto-compose-systemd-hint]').textContent = M.autoComposeSystemd;
+    $('[data-auto-compose-service]').textContent = '# arcanum-compose.service\\n' + a.compose.systemdService;
+    $('[data-auto-compose-timer]').textContent = '# arcanum-compose.timer\\n' + a.compose.systemdTimer;
+  }
   $('[data-auto-token]').classList.toggle('hidden', a.reason !== 'token');
   $('[data-auto-resume]').classList.toggle('hidden', a.reason !== 'paused' && a.reason !== 'failed');
   $('[data-auto-settings]').classList.toggle('hidden', unsupported);

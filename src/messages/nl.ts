@@ -155,7 +155,10 @@ const nl = {
     autoBlocked: 'Al {nights} nachten (sinds {since}) was het niet rustig genoeg om bij te werken.',
     autoSchedule: 'Deze installatie werkt zichzelf niet bij: Cloudflare weigerde de geplande taak van het installatieprogramma ({detail}). Een gratis Cloudflare-account heeft er maximaal 5; verwijder er een in het dashboard en werk daarna opnieuw bij.',
     autoToken: 'Deze installatie werkt zichzelf niet bij: het Cloudflare-token wordt niet onthouden. Plak het token opnieuw onder Geavanceerd → Cloudflare-token, met "onthouden" aangevinkt.',
-    autoSelfHosted: 'Automatisch bijwerken komt later voor deze installatievorm (Kubernetes, Docker). Werk tot dan zelf bij met de knop hieronder.',
+    autoComposeHint: 'Met compose past je eigen machine de updates toe: laat ze elke 10 minuten "{command}" uitvoeren in de map met compose.yaml (dat doet niets als er niets veranderde). Met cron:',
+    autoComposeSystemd: 'Of met systemd: deze twee bestanden in /etc/systemd/system (arcanum-compose.service en arcanum-compose.timer), daarna systemctl enable --now arcanum-compose.timer.',
+    autoComposeWaiting: 'compose.yaml voor {version} staat klaar sinds {since}: je machine past het toe bij de volgende "{command}".',
+    autoComposeTimer: 'compose.yaml voor {version} is al meer dan een uur niet toegepast. Staat de timer hieronder op je machine?',
     autoDevChannel: 'Deze installatie volgt de ontwikkelversies: die worden niet automatisch geïnstalleerd. Werk zelf bij met de knop hieronder.',
     autoNoMail: 'Er is geen e-mail ingesteld (Geavanceerd → E-mail): je krijgt over updates geen mail, alleen wat hier staat.',
     autoSaved: 'Opgeslagen.',
@@ -497,6 +500,9 @@ const nl = {
   // The installation's own client at login.kaboutersoft.be (auth-client.ts).
   // Automatic updates (auto-update.ts): the page's settings, the owner's mails.
   auto: {
+    newInstallerMissing: 'De nieuwe installer is na een half uur nog niet gestart',
+    mailComposeSubject: (version: string) => `Arcanum ${version} wacht op je machine`,
+    mailComposeText: (version: string, cron: string, installer: string) => `De installer schreef gisteren compose.yaml voor Arcanum ${version}, maar je machine heeft het nog niet toegepast. Laat ze elke 10 minuten compose uitvoeren in de map met compose.yaml, bijvoorbeeld met deze regel in crontab:\n\n${cron}\n\nArcanum werkt tot dan gewoon verder op de vorige versie. Meer uitleg in de installer: ${installer}`,
     badDays: (max: number) => `Kies een aantal dagen van 0 tot ${max}`,
     badTimeZone: (tz: string) => `Onbekende tijdzone: ${tz} (bijvoorbeeld Europe/Brussels)`,
     badSetting: 'Ongeldige instelling',

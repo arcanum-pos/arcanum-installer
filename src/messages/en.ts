@@ -144,7 +144,10 @@ export default {
     autoBlocked: 'For {nights} nights (since {since}) it was not quiet enough to update.',
     autoSchedule: 'This installation does not update itself: Cloudflare refused the installer\'s scheduled task ({detail}). A free Cloudflare account has at most 5; remove one in the dashboard, then update again.',
     autoToken: 'This installation does not update itself: the Cloudflare token is not remembered. Paste the token again under Advanced → Cloudflare token, with "remember" ticked.',
-    autoSelfHosted: 'Automatic updates will come later for this kind of installation (Kubernetes, Docker). Until then, update yourself with the button below.',
+    autoComposeHint: 'With compose, your own machine applies the updates: have it run "{command}" every 10 minutes in the folder with compose.yaml (it does nothing when nothing changed). With cron:',
+    autoComposeSystemd: 'Or with systemd: these two files in /etc/systemd/system (arcanum-compose.service and arcanum-compose.timer), then systemctl enable --now arcanum-compose.timer.',
+    autoComposeWaiting: 'compose.yaml for {version} has been ready since {since}: your machine applies it at the next "{command}".',
+    autoComposeTimer: 'compose.yaml for {version} has not been applied for more than an hour. Is the timer below set up on your machine?',
     autoDevChannel: 'This installation follows the development builds: those are not installed automatically. Update yourself with the button below.',
     autoNoMail: 'No mail is set up (Advanced → Mail): you get no mail about updates, only what is shown here.',
     autoSaved: 'Saved.',
@@ -474,6 +477,9 @@ export default {
   },
 
   auto: {
+    newInstallerMissing: 'The new installer had not started after half an hour',
+    mailComposeSubject: (version: string) => `Arcanum ${version} is waiting for your machine`,
+    mailComposeText: (version: string, cron: string, installer: string) => `Yesterday the installer wrote compose.yaml for Arcanum ${version}, but your machine has not applied it yet. Have it run compose every 10 minutes in the folder with compose.yaml, for example with this line in crontab:\n\n${cron}\n\nUntil then Arcanum keeps running on the previous version. More in the installer: ${installer}`,
     badDays: (max: number) => `Choose a number of days from 0 to ${max}`,
     badTimeZone: (tz: string) => `Unknown time zone: ${tz} (for example Europe/Brussels)`,
     badSetting: 'Invalid setting',

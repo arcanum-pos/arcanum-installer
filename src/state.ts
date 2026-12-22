@@ -191,6 +191,8 @@ export interface AutoUpdateState {
     // The last step run, and whether the runner (Durable Object) has taken over.
     lastStepAt?: string;
     runner?: boolean;
+    // Compose mode: the owner was mailed that compose.yaml is still not applied.
+    composeMailed?: boolean;
   };
   // A tick running a step (one at a time): until when.
   lock?: string;

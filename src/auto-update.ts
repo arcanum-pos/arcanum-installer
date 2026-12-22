@@ -28,13 +28,19 @@ import {
   previousNight,
   QUIET_MS,
   RUNNER_RETRY_MS,
+  COMPOSE_MAIL_MS,
+  COMPOSE_TIMER_MS,
+  HANDOVER_MS,
+  MAX_LOCAL_RETRIES,
   validTimeZone,
   WATCHDOG_MS,
   WINDOW,
 } from './auto-update-rules';
 import type { MailConfig } from './mail';
+import { PORT } from './kubernetes/manifests';
+import { DEFAULT_COMPOSE_COMMAND } from './docker/compose-steps';
 
-export type TickAction = 'none' | 'locked' | 'busy' | 'started' | 'step' | 'retry' | 'done' | 'failed' | 'resumed' | 'running' | 'kicked';
+export type TickAction = 'none' | 'locked' | 'busy' | 'started' | 'step' | 'retry' | 'done' | 'failed' | 'resumed' | 'running' | 'kicked' | 'waiting' | 'handover';
 export interface TickResult {
   action: TickAction;
   detail?: string;
@@ -43,26 +49,42 @@ export interface TickResult {
 const timeZoneOf = (state: InstallerState) => state.autoUpdate?.timeZone ?? DEFAULT_TIME_ZONE;
 const textsOf = (state: InstallerState): Messages => MESSAGES[state.autoUpdate?.locale ?? 'nl'];
 const tokenRemembered = (state: InstallerState) => !!(state.cloudflare?.remember && state.cloudflare.token);
+// What an update needs to run unattended: on Cloudflare the remembered
+// token; self-hosted the installer's own access (in-cluster account, socket, folder).
+const canRunUnattended = (state: InstallerState) => (selfHosted(state) ? true : tokenRemembered(state));
+// An update may run here at all: on Cloudflare (the cron, the runner), or
+// self-hosted by the Node installer's own timer (auto-update-local.ts).
+const drivable = (env: Env, state: InstallerState) => (selfHosted(state) ? !!env.AUTO_UPDATE_LOCAL : !!state.cloudflare);
+const hasRunner = (env: Env) => !!(env.AUTO_UPDATE_LOCAL || env.AUTO_UPDATE_RUNNER);
+
+// Compose mode: compose.yaml written for the update, not applied by the host yet.
+export function composeWaitingSince(state: InstallerState): string | null {
+  if (!state.docker?.compose || !state.autoUpdate?.running) return null;
+  const written = state.steps['compose:write'];
+  if (written?.status !== 'done' || state.steps['compose:apply']?.status === 'done') return null;
+  return written.at;
+}
 // The installer's own Worker (what its own update uploads over).
 const ownScript = (state: InstallerState) => state.installerScript ?? state.behindArcanum?.script ?? deployedName(state, 'arcanum-installer');
 
 // Why an installation isn't updated by itself, if it isn't. For the console
 // (bff → /installer/api/auto-update) and the page.
-export type AutoUpdateReason = 'notInstalled' | 'selfHosted' | 'channel' | 'token' | 'schedule' | 'paused' | 'failed' | 'postponed';
+export type AutoUpdateReason = 'notInstalled' | 'channel' | 'token' | 'schedule' | 'composeTimer' | 'paused' | 'failed' | 'postponed';
 
 export function autoUpdateStatus(state: InstallerState, now = new Date()) {
   const auto = state.autoUpdate ?? {};
   const postponed = auto.postponedUntil && Date.parse(auto.postponedUntil) > now.getTime() ? auto.postponedUntil : undefined;
+  const composeSince = composeWaitingSince(state);
   const reason: AutoUpdateReason | undefined = !state.installed
     ? 'notInstalled'
-    : selfHosted(state)
-      ? 'selfHosted'
-      : state.instance?.channel === 'dev'
-        ? 'channel'
-        : !tokenRemembered(state)
-          ? 'token'
-          : auto.schedule
-            ? 'schedule'
+    : state.instance?.channel === 'dev'
+      ? 'channel'
+      : !canRunUnattended(state)
+        ? 'token'
+        : auto.schedule && !selfHosted(state)
+          ? 'schedule'
+          : composeSince && now.getTime() - Date.parse(composeSince) > COMPOSE_TIMER_MS
+            ? 'composeTimer'
             : auto.paused
             ? 'paused'
             : auto.failure && !auto.running
@@ -83,6 +105,22 @@ export function autoUpdateStatus(state: InstallerState, now = new Date()) {
     running: auto.running ? { version: auto.running.version, startedAt: auto.running.startedAt } : null,
     failure: auto.failure ? { version: auto.failure.version, count: auto.failure.count, step: auto.failure.step, detail: auto.failure.detail, at: auto.failure.at } : null,
     blockedNights: auto.blocked && auto.blocked.nights > 0 ? { nights: auto.blocked.nights, since: auto.blocked.first } : null,
+    // Self-hosted: which kind (the page's texts), and compose.yaml waiting for the host since when.
+    platform: state.kubernetes ? 'kubernetes' : state.docker?.compose ? 'compose' : state.docker ? 'docker' : 'cloudflare',
+    composeWaitingSince: composeSince,
+  };
+}
+
+// Compose mode: what the owner's host runs every 10 minutes in the folder
+// with compose.yaml - for cron, and as a systemd service and timer.
+export function composeTimerLines(command: string, folder: string | null) {
+  const dir = folder || '/path/to/arcanum';
+  return {
+    folder,
+    command,
+    cron: `*/10 * * * * cd ${dir} && ${command}`,
+    systemdService: `[Unit]\nDescription=Arcanum: apply compose.yaml\n\n[Service]\nType=oneshot\nWorkingDirectory=${dir}\nExecStart=/bin/sh -c '${command}'`,
+    systemdTimer: `[Unit]\nDescription=Arcanum: apply compose.yaml every 10 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=10min\n\n[Install]\nWantedBy=timers.target`,
   };
 }
 
@@ -91,7 +129,7 @@ export function autoUpdateStatus(state: InstallerState, now = new Date()) {
 export async function autoUpdateInfo(env: Env, state: InstallerState, now = new Date()) {
   const status = autoUpdateStatus(state, now);
   let pending: { version: string; installFrom: string | null; urgent: boolean; notesUrl: string } | null = null;
-  if (state.installed && !selfHosted(state) && state.instance?.channel !== 'dev') {
+  if (state.installed && state.instance?.channel !== 'dev') {
     try {
       const { newest } = pickRelease(installable(await releaseIndexFor(env.RELEASES_INDEX_URL, 'stable')), state.installed.version, now);
       if (newest) pending = { version: newest.entry.version, installFrom: newest.from === null ? null : new Date(newest.from).toISOString(), urgent: newest.entry.urgent === true, notesUrl: newest.entry.notes_url };
@@ -99,7 +137,8 @@ export async function autoUpdateInfo(env: Env, state: InstallerState, now = new 
       console.warn('arcanum-installer: releases.json unreadable', (err as Error).message);
     }
   }
-  return { ...status, nextWindow: nextWindow(now, timeZoneOf(state)).toISOString(), pending };
+  const compose = state.docker?.compose ? composeTimerLines(env.COMPOSE_COMMAND || DEFAULT_COMPOSE_COMMAND, env.COMPOSE_HOST_DIR ?? null) : null;
+  return { ...status, nextWindow: nextWindow(now, timeZoneOf(state)).toISOString(), pending, compose };
 }
 
 // The page's settings (POST /api/auto-update): { postponeDays } (0 cancels,
@@ -140,14 +179,27 @@ export function recipientsOf(state: InstallerState): string[] {
 // Through the installation's own mailer (a service binding the installer
 // gives itself) with its MAIL_CONFIG, like the backend sends. False when it
 // can't: no mail set up, no binding yet, the mailer refused.
+// Another Worker of the installation: on Cloudflare through the service
+// binding the installer gave itself; self-hosted over the cluster's or the
+// containers' network, by its Service / container name. Null: not reachable yet.
+export function serviceOf(env: Env, state: InstallerState, logical: 'arcanum-backend' | 'arcanum-mailer'): ((path: string, init?: RequestInit) => Promise<Response>) | null {
+  if (selfHosted(state)) {
+    const base = `http://${deployedName(state, 'arcanum-x').replace(/-x$/, '')}-${logical.replace(/^arcanum-/, '')}:${PORT}`;
+    return (path, init) => fetch(`${base}${path}`, { ...init, signal: AbortSignal.timeout(10_000) });
+  }
+  const binding = logical === 'arcanum-backend' ? env.ARCANUM_BACKEND_SERVICE : env.ARCANUM_MAILER_SERVICE;
+  return binding ? (path, init) => binding.fetch(`https://${logical}${path}`, init) : null;
+}
+
 export async function mailOwners(env: Env, state: InstallerState, subject: string, text: string): Promise<boolean> {
   const to = recipientsOf(state);
-  if (!state.mail || !env.ARCANUM_MAILER_SERVICE || !to.length || !state.secrets) return false;
+  const mailer = serviceOf(env, state, 'arcanum-mailer');
+  if (!state.mail || !mailer || !to.length || !state.secrets) return false;
   try {
     const { provider, credentials, ...settings } = JSON.parse(await unsealValue(env, state, state.mail.config)) as MailConfig & { credentials?: Record<string, unknown> };
     const key = (JSON.parse(await unsealValue(env, state, state.secrets)) as Record<string, string>).MAILER_INTERNAL_KEY;
     if (!key) return false;
-    const res = await env.ARCANUM_MAILER_SERVICE.fetch('https://arcanum-mailer/send', {
+    const res = await mailer('/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({ message: { to, subject, text, fromName: 'Arcanum' }, provider: { ...(credentials ?? settings), type: provider } }),
@@ -168,13 +220,14 @@ type Quiet = { ok: true; fallback?: true } | { ok: false; reason: 'shift' | 'act
 // 404) gets the window only - so the first automatic update can happen.
 export async function quietCheck(env: Env, state: InstallerState, now: Date): Promise<Quiet> {
   const key = state.secrets ? (JSON.parse(await unsealValue(env, state, state.secrets)) as Record<string, string>)[INSTALLER_KEY_SECRET] : undefined;
-  if (!env.ARCANUM_BACKEND_SERVICE || !key) {
+  const backend = serviceOf(env, state, 'arcanum-backend');
+  if (!backend || !key) {
     console.log('arcanum-installer: no activity check yet (binding or key missing) - the window only');
     return { ok: true, fallback: true };
   }
   let res: Response;
   try {
-    res = await env.ARCANUM_BACKEND_SERVICE.fetch('https://arcanum-backend/internal/activity', { headers: { 'X-Installer-Key': key } });
+    res = await backend('/internal/activity', { headers: { 'X-Installer-Key': key } });
   } catch (err) {
     console.warn('arcanum-installer: activity check failed', (err as Error).message);
     return { ok: false, reason: 'unknown' };
@@ -209,12 +262,12 @@ const installerLink = (state: InstallerState) => {
 
 export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickResult> {
   const state = await loadState(env);
-  if (!state.installed || !state.cloudflare || selfHosted(state) || state.instance?.channel === 'dev') return { action: 'none' };
+  if (!state.installed || !drivable(env, state) || state.instance?.channel === 'dev') return { action: 'none' };
   const auto = state.autoUpdate ?? {};
   const t = textsOf(state);
   const a = t.auto;
 
-  if (auto.lock && Date.parse(auto.lock) > now.getTime()) return { action: auto.running && env.AUTO_UPDATE_RUNNER ? 'running' : 'locked' };
+  if (auto.lock && Date.parse(auto.lock) > now.getTime()) return { action: auto.running && hasRunner(env) ? 'running' : 'locked' };
 
   // The postponement is over: updates resume by themselves, and the owner hears so.
   if (auto.postponedUntil && Date.parse(auto.postponedUntil) <= now.getTime() && !auto.running) {
@@ -230,6 +283,13 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
     // its watchdog: it wakes it when it hasn't taken the update over yet
     // (started by a tick, or by an installer without it), or when no step
     // went for 5 minutes (a deploy cut it off, say). No KV write.
+    // Self-hosted: the Node installer runs it in-process - a new process
+    // (after its own update, a restart) picks it up at its first tick.
+    if (env.AUTO_UPDATE_LOCAL) {
+      if (env.AUTO_UPDATE_LOCAL.busy()) return { action: 'running' };
+      env.AUTO_UPDATE_LOCAL.kick();
+      return { action: 'kicked' };
+    }
     if (env.AUTO_UPDATE_RUNNER) {
       const last = Date.parse(auto.running.lastStepAt ?? auto.running.startedAt);
       if (!auto.running.runner || now.getTime() - last > WATCHDOG_MS) {
@@ -243,7 +303,7 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
     return continueUpdate(env, state, auto, t, now, 'tick');
   }
 
-  if (auto.paused || auto.postponedUntil || !tokenRemembered(state)) return { action: 'none' };
+  if (auto.paused || auto.postponedUntil || !canRunUnattended(state)) return { action: 'none' };
   const tz = timeZoneOf(state);
   if (!inWindow(now, tz)) return { action: 'none' };
   const night = nightOf(now, tz);
@@ -273,7 +333,7 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
   delete auto.blocked;
   state.autoUpdate = auto;
   await saveState(env, state);
-  if (env.AUTO_UPDATE_RUNNER) await kickRunner(env);
+  if (hasRunner(env)) await kickRunner(env);
   return { action: 'started', detail: target.version };
 }
 
@@ -309,23 +369,42 @@ async function continueUpdate(env: Env, state: InstallerState, auto: AutoUpdateS
   }
   const step = nextStep(state, t);
   if (!step) return fail(env, state, auto, t, now, '-', t.auto.notFinished);
-  if (!tokenRemembered(state)) return fail(env, state, auto, t, now, step.title, t.auto.tokenGone);
+  if (!canRunUnattended(state)) return fail(env, state, auto, t, now, step.title, t.auto.tokenGone);
+  // Self-hosted, after its own update: the new installer (another process)
+  // goes on - this one stops. It never came up: the update fails.
+  if (env.AUTO_UPDATE_LOCAL && state.release.blueprint.installer && state.steps['installer:self']?.status === 'done' && env.INSTALLER_RELEASE !== running.version) {
+    if (now.getTime() - Date.parse(state.steps['installer:self'].at) > HANDOVER_MS) return fail(env, state, auto, t, now, t.steps.selfUpdate, t.auto.newInstallerMissing);
+    return { action: 'handover' };
+  }
 
   auto.lock = new Date(now.getTime() + LOCK_MS).toISOString();
   auto.lockBy = by;
   state.autoUpdate = auto;
   await saveState(env, state);
-  const token = await unsealValue(env, state, state.cloudflare!.token!);
-  const outcome = await driveStep(step.id, { env, state, cf: new Cloudflare(token, env.CLOUDFLARE_API_BASE), t, installerScript: ownScript(state) });
+  const cf = selfHosted(state) ? (null as unknown as Cloudflare) : new Cloudflare(await unsealValue(env, state, state.cloudflare!.token!), env.CLOUDFLARE_API_BASE);
+  const outcome = await driveStep(step.id, { env, state, cf, t, installerScript: ownScript(state) });
   delete auto.lock;
   delete auto.lockBy;
   running.lastStepAt = new Date().toISOString();
   if (by === 'runner') running.runner = true;
 
   if (outcome.status === 'failed') return fail(env, state, auto, t, now, step.title, outcome.detail ?? '');
+  // Compose mode: compose.yaml written, the owner's host applies it (its
+  // timer). Not a failure, however long: the page and, after a day, a mail say what to do.
+  if (outcome.status === 'retry' && step.id === 'compose:apply') {
+    const since = composeWaitingSince(state);
+    const mail = !!since && now.getTime() - Date.parse(since) > COMPOSE_MAIL_MS && !running.composeMailed;
+    if (mail) running.composeMailed = true;
+    await saveState(env, state);
+    if (mail) {
+      const lines = composeTimerLines(env.COMPOSE_COMMAND || DEFAULT_COMPOSE_COMMAND, env.COMPOSE_HOST_DIR ?? null);
+      await mailOwners(env, state, t.auto.mailComposeSubject(running.version), t.auto.mailComposeText(running.version, lines.cron, installerLink(state)));
+    }
+    return { action: 'waiting', detail: step.id };
+  }
   if (outcome.status === 'retry') {
     running.retries++;
-    if (running.retries > MAX_RETRIES) return fail(env, state, auto, t, now, step.title, outcome.detail ?? '');
+    if (running.retries > (env.AUTO_UPDATE_LOCAL ? MAX_LOCAL_RETRIES : MAX_RETRIES)) return fail(env, state, auto, t, now, step.title, outcome.detail ?? '');
     await saveState(env, state);
     return { action: 'retry', detail: step.id };
   }
@@ -373,6 +452,7 @@ const runnerOf = (env: Env) => env.AUTO_UPDATE_RUNNER!.get(env.AUTO_UPDATE_RUNNE
 
 // Wakes the runner: it runs the next step right away (unless it's already due to).
 export async function kickRunner(env: Env): Promise<void> {
+  if (env.AUTO_UPDATE_LOCAL) return env.AUTO_UPDATE_LOCAL.kick();
   const res = await runnerOf(env).fetch('https://auto-update-runner/kick', { method: 'POST' });
   if (!res.ok) throw new Error(`auto-update runner: HTTP ${res.status}`);
 }
@@ -383,7 +463,7 @@ export async function kickRunner(env: Env): Promise<void> {
 export async function runnerStep(env: Env, now = new Date()): Promise<{ result: TickResult; next: number | null }> {
   const state = await loadState(env);
   const auto = state.autoUpdate;
-  if (!auto?.running || !state.installed || !state.cloudflare || selfHosted(state)) return { result: { action: 'none' }, next: null };
+  if (!auto?.running || !state.installed || !drivable(env, state)) return { result: { action: 'none' }, next: null };
   // Held by a tick, or by a step on the page: wait. Held by the runner
   // itself: an invocation that was cut off (a deploy) - go on.
   if (auto.lock && Date.parse(auto.lock) > now.getTime() && auto.lockBy !== 'runner') return { result: { action: 'locked' }, next: RUNNER_RETRY_MS };

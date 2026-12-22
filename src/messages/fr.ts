@@ -144,7 +144,10 @@ export default {
     autoBlocked: 'Depuis {nights} nuits (depuis le {since}) ce n\'était pas assez calme pour mettre à jour.',
     autoSchedule: 'Cette installation ne se met pas à jour elle-même : Cloudflare a refusé la tâche planifiée de l\'installateur ({detail}). Un compte Cloudflare gratuit en a 5 au maximum ; supprimez-en une dans le tableau de bord, puis mettez à jour à nouveau.',
     autoToken: 'Cette installation ne se met pas à jour elle-même : le jeton Cloudflare n\'est pas mémorisé. Collez le jeton à nouveau sous Avancé → Jeton Cloudflare, avec "mémoriser" coché.',
-    autoSelfHosted: 'La mise à jour automatique viendra plus tard pour ce type d\'installation (Kubernetes, Docker). D\'ici là, mettez à jour vous-même avec le bouton ci-dessous.',
+    autoComposeHint: 'Avec compose, votre propre machine applique les mises à jour : faites-lui exécuter "{command}" toutes les 10 minutes dans le dossier de compose.yaml (sans effet si rien n\'a changé). Avec cron :',
+    autoComposeSystemd: 'Ou avec systemd : ces deux fichiers dans /etc/systemd/system (arcanum-compose.service et arcanum-compose.timer), puis systemctl enable --now arcanum-compose.timer.',
+    autoComposeWaiting: 'Le compose.yaml de {version} est prêt depuis {since} : votre machine l\'applique au prochain "{command}".',
+    autoComposeTimer: 'Le compose.yaml de {version} n\'est pas appliqué depuis plus d\'une heure. Le minuteur ci-dessous est-il en place sur votre machine ?',
     autoDevChannel: 'Cette installation suit les versions de développement : elles ne sont pas installées automatiquement. Mettez à jour vous-même avec le bouton ci-dessous.',
     autoNoMail: 'Aucun e-mail n\'est configuré (Avancé → E-mail) : vous ne recevez pas de mail sur les mises à jour, seulement ce qui est affiché ici.',
     autoSaved: 'Enregistré.',
@@ -474,6 +477,9 @@ export default {
   },
 
   auto: {
+    newInstallerMissing: "Le nouvel installateur n'a pas démarré après une demi-heure",
+    mailComposeSubject: (version: string) => `Arcanum ${version} attend votre machine`,
+    mailComposeText: (version: string, cron: string, installer: string) => `L'installateur a écrit hier le compose.yaml d'Arcanum ${version}, mais votre machine ne l'a pas encore appliqué. Faites-lui exécuter compose toutes les 10 minutes dans le dossier de compose.yaml, par exemple avec cette ligne dans la crontab :\n\n${cron}\n\nD'ici là, Arcanum continue de fonctionner sur la version précédente. Plus d'explications dans l'installateur : ${installer}`,
     badDays: (max: number) => `Choisissez un nombre de jours de 0 à ${max}`,
     badTimeZone: (tz: string) => `Fuseau horaire inconnu : ${tz} (par exemple Europe/Brussels)`,
     badSetting: 'Paramètre invalide',

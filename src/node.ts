@@ -18,6 +18,7 @@
 //   PUBLISH_BFF           where the bff is published on the machine (default 127.0.0.1:8000)
 //   DATA_DIR              its state and key (default /data); INSTALLER_STATE_KEY made there once if not given
 //   PORT                  to listen on (default 8080)
+//   COMPOSE_HOST_DIR      compose mode: the folder with compose.yaml on the host (shown in the timer line)
 // Or compose mode (INSTALLER_TARGET=compose, docker/compose-file.ts): no
 // socket — the compose folder mounted at /project (COMPOSE_DIR), which it
 // writes; COMPOSE_COMMAND what the owner runs there (default `docker compose up -d`).
@@ -29,6 +30,7 @@ import { dockerTransport } from './node/docker-transport';
 import { composeFolder } from './node/compose-folder';
 import { INSTALLER_ENV_KEYS } from './docker/compose-file';
 import worker from './index';
+import { startAutoUpdates } from './auto-update-local';
 import type { Env } from './env';
 import { Kube } from './kubernetes/client';
 import { KubeSecretKV } from './kubernetes/secret-kv';
@@ -75,6 +77,7 @@ export function composeEnv(environment: NodeJS.ProcessEnv): Env {
     ...env,
     COMPOSE: composeFolder(environment.COMPOSE_DIR || '/project'),
     COMPOSE_COMMAND: environment.COMPOSE_COMMAND,
+    COMPOSE_HOST_DIR: environment.COMPOSE_HOST_DIR,
     INSTALLER_ENV: Object.fromEntries(INSTALLER_ENV_KEYS.filter((k) => environment[k]).map((k) => [k, environment[k] as string])),
   };
 }
@@ -103,7 +106,9 @@ export function nodeEnv(environment: NodeJS.ProcessEnv, kube?: Kube): Env {
 }
 
 export function start(environment: NodeJS.ProcessEnv = process.env, kube?: Kube) {
-  const env = nodeEnv(environment, kube);
+  // Automatic updates: its own timer (auto-update-local.ts) - also picks a
+  // running update up when this process is the new installer.
+  const { env } = startAutoUpdates(nodeEnv(environment, kube));
   const port = Number(environment.PORT || 8080);
   return serve({ fetch: (request) => worker.fetch(request, env), port }, () => console.log(`tresjr installer listening on :${port}`));
 }

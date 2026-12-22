@@ -26,6 +26,12 @@ export interface Env {
   // Durable Object of this Worker, given by its own update. Absent: the
   // cron runs one step per tick.
   AUTO_UPDATE_RUNNER?: DurableObjectNamespace;
+  // Self-hosted (node.ts): the Node installer runs automatic updates itself,
+  // in-process (auto-update-local.ts).
+  AUTO_UPDATE_LOCAL?: { kick(): void; busy(): boolean };
+  // Compose mode: the folder with compose.yaml on the owner's host (for the
+  // timer line the page shows), when the starter compose.yaml passes it.
+  COMPOSE_HOST_DIR?: string;
   // Tests only: the Cloudflare API base URL.
   CLOUDFLARE_API_BASE?: string;
   // Self-hosted on Kubernetes (SELF_HOSTING.md): the cluster's API, in this

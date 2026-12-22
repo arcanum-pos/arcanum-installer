@@ -29,6 +29,15 @@ export const BLOCKED_NIGHTS_MAIL = 7;
 export const LOCK_MS = 5 * 60 * 1000;
 // A step that keeps answering "retry" (the new installer not there yet): give up after this many tries.
 export const MAX_RETRIES = 30;
+// Self-hosted (the Node installer's own loop): image downloads take a while.
+export const MAX_LOCAL_RETRIES = 60;
+// Self-hosted, after its own update: the new installer should be up by then.
+export const HANDOVER_MS = 30 * 60 * 1000;
+// Compose mode: compose.yaml not applied by the host this long after it was
+// written - its timer is missing (the page says what to add)...
+export const COMPOSE_TIMER_MS = 60 * 60 * 1000;
+// ...and this long: one mail to the owner.
+export const COMPOSE_MAIL_MS = 24 * 60 * 60 * 1000;
 // A manual update with a step this recent counts as under way.
 export const MANUAL_ACTIVE_MS = 15 * 60 * 1000;
 

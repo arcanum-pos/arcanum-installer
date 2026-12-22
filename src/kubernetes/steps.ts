@@ -90,7 +90,13 @@ export async function prepareWorker(ctx: StepContext, name: string) {
     }
     state.behindArcanum = { script: installerDeployment(ctx) };
   }
-  const context = await installContext(ctx, name, secrets, linkInstaller);
+  // The backend's quiet check for automatic updates (/internal/activity): the same key.
+  const quietCheckKey = !worker.public_entry && bffSupportsInstaller(descriptor);
+  if (quietCheckKey && !secrets[INSTALLER_KEY_SECRET]) {
+    secrets[INSTALLER_KEY_SECRET] = await generateSecret('hex32');
+    state.secrets = await sealValue(ctx.env, state, JSON.stringify(secrets));
+  }
+  const context = await installContext(ctx, name, secrets, linkInstaller || quietCheckKey);
   const extraEnv: Record<string, string> = linkInstaller ? { INSTALLER_URL: `http://${installerDeployment(ctx)}:${PORT}` } : {};
   return { descriptor, context, k, extraEnv };
 }

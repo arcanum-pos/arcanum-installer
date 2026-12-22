@@ -13,7 +13,7 @@ import { LABEL } from './containers';
 // (or replaces it with a newer image) instead of adding a second one.
 export const INSTALLER_SERVICE = 'installer';
 // What the installer passes on to its own next container, from its environment.
-export const INSTALLER_ENV_KEYS = ['INSTALLER_TARGET', 'BOOTSTRAP_CONFIG', 'PUBLISH_BFF', 'COMPOSE_COMMAND', 'RELEASES_INDEX_URL', 'IMAGE_PREFIX', 'IMAGE_TAG', 'DATA_DIR'];
+export const INSTALLER_ENV_KEYS = ['INSTALLER_TARGET', 'BOOTSTRAP_CONFIG', 'PUBLISH_BFF', 'COMPOSE_COMMAND', 'RELEASES_INDEX_URL', 'IMAGE_PREFIX', 'IMAGE_TAG', 'DATA_DIR', 'COMPOSE_HOST_DIR'];
 
 export interface ComposeInstaller {
   image: string;

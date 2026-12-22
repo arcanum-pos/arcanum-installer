@@ -471,7 +471,8 @@ describe('the cron', () => {
     const writes = h.writes();
     expect((await autoUpdateTick(h.env, night())).action).toBe('none');
     expect(h.writes()).toBe(writes);
-    expect((await call('GET', '/api/auto-update')).body).toMatchObject({ ok: false, reason: 'selfHosted' });
+    // Self-hosted, the Node installer's own timer drives it (auto-update-local.ts) - not a Worker's cron.
+    expect((await call('GET', '/api/auto-update')).body).toMatchObject({ ok: true, platform: 'kubernetes' });
   });
 
   it("updates itself first: service bindings to the backend and mailer, and its schedule", async () => {
