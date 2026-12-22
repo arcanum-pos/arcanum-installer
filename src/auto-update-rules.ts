@@ -3,10 +3,18 @@
 // hours. Pure - no state, no I/O; the driver is auto-update.ts.
 import { compareVersions, type ReleaseIndexEntry } from './releases';
 
-// The installer's own Cron Trigger. Every minute: a tick with nothing to do
-// only reads the state (no KV write), and a tick with work runs one step -
-// an update of ~25 steps then takes ~25 minutes instead of hours.
-export const AUTO_UPDATE_CRON = '* * * * *';
+// The installer's own Cron Trigger: every 10 minutes the cheap checks (a
+// tick with nothing to do only reads the state - no KV write). The update
+// itself is run by a Durable Object (auto-update-runner.ts), one step per
+// alarm, back to back: about as fast as the setup page (a minute or two).
+export const AUTO_UPDATE_CRON = '*/10 * * * *';
+// The runner after a "retry" (the new installer not there yet), or while the lock is someone else's.
+export const RUNNER_RETRY_MS = 15 * 1000;
+// The runner's own safety net: an alarm this far ahead while a step runs,
+// so a cut-off invocation (the installer's own deploy) carries on by itself.
+export const RUNNER_SAFETY_MS = 60 * 1000;
+// A tick wakes the runner again when no step went for this long.
+export const WATCHDOG_MS = 5 * 60 * 1000;
 export const DEFAULT_TIME_ZONE = 'Europe/Brussels';
 // The quiet hours, in the installation's time zone: 03:00 up to 06:00.
 export const WINDOW = { start: 3, end: 6 };
@@ -19,7 +27,7 @@ export const MAX_POSTPONE_DAYS = 14;
 export const BLOCKED_NIGHTS_MAIL = 7;
 // One tick at a time runs a step.
 export const LOCK_MS = 5 * 60 * 1000;
-// A step that keeps answering "retry" (the new installer not there yet): give up after this many ticks.
+// A step that keeps answering "retry" (the new installer not there yet): give up after this many tries.
 export const MAX_RETRIES = 30;
 // A manual update with a step this recent counts as under way.
 export const MANUAL_ACTIVE_MS = 15 * 60 * 1000;

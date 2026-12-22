@@ -286,6 +286,7 @@ export default {
   },
 
   api: {
+    autoUpdateRunning: (version: string) => `Arcanum est en cours de mise à jour automatique vers ${version} - attendez la fin`,
     mailMissing: (fields: string) => `À compléter : ${fields}`,
     smsMissing: (fields: string) => `À compléter ou corriger : ${fields}`,
     smsSenderTooLong: (n: number) => `Un nom d’expéditeur a au plus 11 caractères (celui-ci en a ${n}) - la limite de Twilio et des opérateurs`,

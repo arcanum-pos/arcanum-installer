@@ -22,6 +22,10 @@ export interface Env {
   // Absent on an installer from before (or a fresh one): window-only check, no mail.
   ARCANUM_BACKEND_SERVICE?: Fetcher;
   ARCANUM_MAILER_SERVICE?: Fetcher;
+  // The runner of an automatic update (auto-update-runner.ts): a SQLite
+  // Durable Object of this Worker, given by its own update. Absent: the
+  // cron runs one step per tick.
+  AUTO_UPDATE_RUNNER?: DurableObjectNamespace;
   // Tests only: the Cloudflare API base URL.
   CLOUDFLARE_API_BASE?: string;
   // Self-hosted on Kubernetes (SELF_HOSTING.md): the cluster's API, in this

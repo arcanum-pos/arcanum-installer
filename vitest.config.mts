@@ -16,6 +16,11 @@ export default defineConfig({
             miniflare: {
               // The fake Cloudflare API runs the backend's membership queries here (test/fakes.ts).
               d1Databases: ['TEST_BACKEND_DB'],
+              // The runner of automatic updates: not in wrangler.jsonc (the
+              // release's installer descriptor must not carry it - older
+              // installers and the bootstrapper refuse one); the installer
+              // adds it to its own upload (contract.ts AUTO_UPDATE_RUNNER).
+              durableObjects: { AUTO_UPDATE_RUNNER: { className: 'AutoUpdateRunner', useSQLite: true } },
               bindings: {
                 INSTALLER_STATE_KEY: 'test-installer-state-key-0123456789abcdef',
                 // Served by the fakes in test/fakes.ts — nothing reaches the network.

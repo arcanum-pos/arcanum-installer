@@ -242,7 +242,19 @@ export interface InstallerUploadContext {
   kvNamespaceId: string;
   releaseVersion: string;
   secrets: Record<string, string | undefined>;
+  // The runner of automatic updates (auto-update-runner.ts): given when the
+  // installer uploads itself, with the script's current Durable Object
+  // migration tag (null: none yet). Unset: no runner (as the bootstrapper uploads it).
+  runner?: { currentMigrationTag: string | null };
 }
+
+// The installer's own Durable Object. Not in a release's descriptor (an
+// older installer or the bootstrapper would refuse a descriptor with a
+// Durable Object): the installer adds it to its own upload itself. Its
+// migration history, applied like a release Worker's (migrationsPayload):
+// created once, under this tag; later uploads at the tag send no migration.
+export const AUTO_UPDATE_RUNNER = { binding: 'AUTO_UPDATE_RUNNER', className: 'AutoUpdateRunner' } as const;
+export const INSTALLER_DO_MIGRATIONS: WorkerDescriptor['durable_object_migrations'] = [{ tag: 'installer-v1', new_sqlite_classes: [AUTO_UPDATE_RUNNER.className] }];
 
 export function installerUploadMetadata(descriptor: WorkerDescriptor, ctx: InstallerUploadContext): Record<string, unknown> {
   const bindings: ApiBinding[] = descriptor.bindings.map((b) => {
@@ -264,5 +276,10 @@ export function installerUploadMetadata(descriptor: WorkerDescriptor, ctx: Insta
     bindings,
   };
   if (descriptor.observability) metadata.observability = descriptor.observability;
+  if (ctx.runner) {
+    bindings.push({ type: 'durable_object_namespace', name: AUTO_UPDATE_RUNNER.binding, class_name: AUTO_UPDATE_RUNNER.className });
+    const migrations = migrationsPayload(INSTALLER_DO_MIGRATIONS, ctx.runner.currentMigrationTag);
+    if (migrations) metadata.migrations = migrations;
+  }
   return metadata;
 }

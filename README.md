@@ -158,11 +158,26 @@ updates"); there is no off switch, only **Uitstellen** (up to 14 days; when
 it ends, updates resume and the owner gets a mail). `src/auto-update.ts`,
 rules in `src/auto-update-rules.ts`.
 
-- **Cron:** the installer sets its own Cron Trigger (`* * * * *`, PUT
+- **Cron:** the installer sets its own Cron Trigger (`*/10 * * * *`, PUT
   `…/workers/scripts/<name>/schedules`) at the end of every install
-  (`verify`) and in its own update. A tick with nothing to do only reads
-  the state - no KV write. A tick with work runs **one** step, through the
-  same `driveStep` as the setup page (a lock keeps a second tick out).
+  (`verify`) and in its own update. A tick only does the cheap checks; one
+  with nothing to do reads the state and writes nothing to KV.
+- **Runner:** a SQLite Durable Object of the installer itself
+  (`AutoUpdateRunner`, binding `AUTO_UPDATE_RUNNER`, one instance). When an
+  update may start, the tick chooses the release, marks it running and
+  wakes the runner; each of its alarms runs **one** step (the same
+  `driveStep` as the setup page, the state in KV under the same lock) and
+  sets the next alarm right away - every step its own invocation, the
+  whole update a minute or two. A "retry" (its own new code not live yet):
+  15 s later. While it runs, a tick is its watchdog: it wakes it again
+  when it hasn't taken over yet or no step went for 5 minutes. The runner
+  is not in `wrangler.jsonc` / the release's descriptor (an older installer
+  and the bootstrapper refuse a Durable Object there): the installer adds
+  the binding to its own upload, and the migration creating the class only
+  while the script has no tag yet (`installer-v1`, read with the script's
+  `migration_tag`). Without it (the bootstrapper's upload, an installer from
+  before): the tick runs one step per tick until its own update brings it.
+  A step by hand on the page is refused while an automatic update runs.
 - **When:** 03:00-06:00 in the installation's time zone (default
   Europe/Brussels, settable on the page); the newest release in
   `releases.json` that is 3 days past `released_at` (or `"urgent": true`);

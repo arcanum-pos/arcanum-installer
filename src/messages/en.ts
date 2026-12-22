@@ -286,6 +286,7 @@ export default {
   },
 
   api: {
+    autoUpdateRunning: (version: string) => `Arcanum is being updated automatically to ${version} - wait until it is done`,
     mailMissing: (fields: string) => `Still to fill in: ${fields}`,
     smsMissing: (fields: string) => `Still to fill in or correct: ${fields}`,
     smsSenderTooLong: (n: number) => `A sender name has at most 11 characters (this one has ${n}) - Twilio’s and the operators’ limit`,

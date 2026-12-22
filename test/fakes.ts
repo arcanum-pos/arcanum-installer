@@ -320,6 +320,10 @@ export class FakeCloudflare {
       }
       this.migrationTags.set(name, metadata.migrations.new_tag);
     }
+    // Like Cloudflare: a Durable Object binding of the script itself needs its class (a migration made it).
+    for (const b of metadata.bindings) {
+      if (b.type === 'durable_object_namespace' && !b.script_name && !classes.has(b.class_name)) return fail(400, `Cannot create binding for class '${b.class_name}' that is not exported by the script`, 10061);
+    }
     this.doClasses.set(name, classes);
     if (metadata.assets && this.consumedJwts.has(metadata.assets.jwt)) return fail(400, 'Completion token has already been consumed', 100312);
     if (metadata.assets && !this.completionJwts.has(metadata.assets.jwt)) return fail(400, 'Invalid assets completion token', 10401);

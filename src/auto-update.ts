@@ -27,12 +27,14 @@ import {
   pickRelease,
   previousNight,
   QUIET_MS,
+  RUNNER_RETRY_MS,
   validTimeZone,
+  WATCHDOG_MS,
   WINDOW,
 } from './auto-update-rules';
 import type { MailConfig } from './mail';
 
-export type TickAction = 'none' | 'locked' | 'busy' | 'started' | 'step' | 'retry' | 'done' | 'failed' | 'resumed';
+export type TickAction = 'none' | 'locked' | 'busy' | 'started' | 'step' | 'retry' | 'done' | 'failed' | 'resumed' | 'running' | 'kicked';
 export interface TickResult {
   action: TickAction;
   detail?: string;
@@ -212,7 +214,7 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
   const t = textsOf(state);
   const a = t.auto;
 
-  if (auto.lock && Date.parse(auto.lock) > now.getTime()) return { action: 'locked' };
+  if (auto.lock && Date.parse(auto.lock) > now.getTime()) return { action: auto.running && env.AUTO_UPDATE_RUNNER ? 'running' : 'locked' };
 
   // The postponement is over: updates resume by themselves, and the owner hears so.
   if (auto.postponedUntil && Date.parse(auto.postponedUntil) <= now.getTime() && !auto.running) {
@@ -223,7 +225,23 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
     return { action: 'resumed' };
   }
 
-  if (auto.running) return continueUpdate(env, state, auto, t, now);
+  if (auto.running) {
+    // The runner (a Durable Object) runs the steps back to back; the tick is
+    // its watchdog: it wakes it when it hasn't taken the update over yet
+    // (started by a tick, or by an installer without it), or when no step
+    // went for 5 minutes (a deploy cut it off, say). No KV write.
+    if (env.AUTO_UPDATE_RUNNER) {
+      const last = Date.parse(auto.running.lastStepAt ?? auto.running.startedAt);
+      if (!auto.running.runner || now.getTime() - last > WATCHDOG_MS) {
+        await kickRunner(env);
+        return { action: 'kicked' };
+      }
+      return { action: 'running' };
+    }
+    // Without the runner (an installer uploaded before it, or the
+    // bootstrapper's): one step per tick, until its own update brings it.
+    return continueUpdate(env, state, auto, t, now, 'tick');
+  }
 
   if (auto.paused || auto.postponedUntil || !tokenRemembered(state)) return { action: 'none' };
   const tz = timeZoneOf(state);
@@ -255,6 +273,7 @@ export async function autoUpdateTick(env: Env, now = new Date()): Promise<TickRe
   delete auto.blocked;
   state.autoUpdate = auto;
   await saveState(env, state);
+  if (env.AUTO_UPDATE_RUNNER) await kickRunner(env);
   return { action: 'started', detail: target.version };
 }
 
@@ -278,7 +297,7 @@ async function recordBlocked(env: Env, state: InstallerState, auto: AutoUpdateSt
 
 // One step of the update under way - whatever the time (an interrupted
 // update is worse than a late one).
-async function continueUpdate(env: Env, state: InstallerState, auto: AutoUpdateState, t: Messages, now: Date): Promise<TickResult> {
+async function continueUpdate(env: Env, state: InstallerState, auto: AutoUpdateState, t: Messages, now: Date, by: 'runner' | 'tick'): Promise<TickResult> {
   const running = auto.running!;
   if (state.installed?.version === running.version) return finish(env, state, auto, t, now);
   // Someone chose another version by hand meanwhile: theirs goes on, this one stops.
@@ -293,11 +312,15 @@ async function continueUpdate(env: Env, state: InstallerState, auto: AutoUpdateS
   if (!tokenRemembered(state)) return fail(env, state, auto, t, now, step.title, t.auto.tokenGone);
 
   auto.lock = new Date(now.getTime() + LOCK_MS).toISOString();
+  auto.lockBy = by;
   state.autoUpdate = auto;
   await saveState(env, state);
   const token = await unsealValue(env, state, state.cloudflare!.token!);
   const outcome = await driveStep(step.id, { env, state, cf: new Cloudflare(token, env.CLOUDFLARE_API_BASE), t, installerScript: ownScript(state) });
   delete auto.lock;
+  delete auto.lockBy;
+  running.lastStepAt = new Date().toISOString();
+  if (by === 'runner') running.runner = true;
 
   if (outcome.status === 'failed') return fail(env, state, auto, t, now, step.title, outcome.detail ?? '');
   if (outcome.status === 'retry') {
@@ -317,6 +340,7 @@ async function finish(env: Env, state: InstallerState, auto: AutoUpdateState, t:
   delete auto.running;
   delete auto.failure;
   delete auto.lock;
+  delete auto.lockBy;
   auto.last = { version, at: now.toISOString(), ok: true };
   state.autoUpdate = auto;
   await saveState(env, state);
@@ -336,9 +360,33 @@ async function fail(env: Env, state: InstallerState, auto: AutoUpdateState, t: M
   if (count >= 2) auto.paused = true;
   delete auto.running;
   delete auto.lock;
+  delete auto.lockBy;
   state.autoUpdate = auto;
   await saveState(env, state);
   const text = count >= 2 ? t.auto.mailPausedText(running.version, step, detail, installerLink(state)) : t.auto.mailFailedText(running.version, step, detail, installerLink(state));
   await mailOwners(env, state, t.auto.mailFailedSubject(running.version), text);
   return { action: 'failed', detail: `${step}: ${detail}` };
+}
+
+// The runner: one Durable Object for the installation (auto-update-runner.ts).
+const runnerOf = (env: Env) => env.AUTO_UPDATE_RUNNER!.get(env.AUTO_UPDATE_RUNNER!.idFromName('auto-update'));
+
+// Wakes the runner: it runs the next step right away (unless it's already due to).
+export async function kickRunner(env: Env): Promise<void> {
+  const res = await runnerOf(env).fetch('https://auto-update-runner/kick', { method: 'POST' });
+  if (!res.ok) throw new Error(`auto-update runner: HTTP ${res.status}`);
+}
+
+// One step of the update under way, from the runner's alarm. When to run
+// again: right away after a step, a little later after a "retry" or while
+// someone else holds the lock, never (null) when there's nothing (more) to do.
+export async function runnerStep(env: Env, now = new Date()): Promise<{ result: TickResult; next: number | null }> {
+  const state = await loadState(env);
+  const auto = state.autoUpdate;
+  if (!auto?.running || !state.installed || !state.cloudflare || selfHosted(state)) return { result: { action: 'none' }, next: null };
+  // Held by a tick, or by a step on the page: wait. Held by the runner
+  // itself: an invocation that was cut off (a deploy) - go on.
+  if (auto.lock && Date.parse(auto.lock) > now.getTime() && auto.lockBy !== 'runner') return { result: { action: 'locked' }, next: RUNNER_RETRY_MS };
+  const result = await continueUpdate(env, state, auto, textsOf(state), now, 'runner');
+  return { result, next: result.action === 'step' ? 0 : result.action === 'retry' ? RUNNER_RETRY_MS : null };
 }

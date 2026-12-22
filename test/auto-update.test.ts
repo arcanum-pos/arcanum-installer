@@ -1,10 +1,12 @@
 // Automatic updates (auto-update.ts): the cron's tick against the fake
 // Cloudflare API and releases, with a fake clock (the tick's `now`), a fake
 // backend (/internal/activity) and a fake mailer behind service bindings.
-import { env, SELF } from 'cloudflare:test';
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newSessionCookie } from '../src/auth';
-import { autoUpdateStatus, autoUpdateTick } from '../src/auto-update';
+import { autoUpdateStatus, autoUpdateTick, runnerStep } from '../src/auto-update';
+import { runnerHooks } from '../src/auto-update-runner';
+import { installerUploadMetadata, INSTALLER_DO_MIGRATIONS } from '../src/contract';
 import { AUTO_UPDATE_CRON, inWindow, localTime, nextWindow, nightOf, pickRelease, previousNight } from '../src/auto-update-rules';
 import { INSTALLER_KEY_SECRET, loadState, saveState, sealValue, unsealValue, type InstallerState } from '../src/state';
 import type { Env } from '../src/env';
@@ -20,7 +22,10 @@ beforeEach(async () => {
   fakes = await installFakes();
   cookie = '';
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  runnerHooks.env = (e: Env) => e;
+});
 
 async function call(method: string, path: string, body?: unknown) {
   const res = await SELF.fetch(`https://installer.test${path}`, {
@@ -59,7 +64,9 @@ interface Harness {
   activityCalls: { key: string | null }[];
   mails: { to: string[]; subject: string; text: string; provider: any; auth: string | null }[];
 }
-function harness(opts: { backend?: boolean; mailer?: boolean } = {}): Harness {
+// Without the runner by default: the cron's own one-step-per-tick path (an
+// installer without it); `runner: true` as an installer that has it.
+function harness(opts: { backend?: boolean; mailer?: boolean; runner?: boolean } = {}): Harness {
   let puts = 0;
   const kv = env.INSTALLER_STATE;
   const counting = {
@@ -89,7 +96,7 @@ function harness(opts: { backend?: boolean; mailer?: boolean } = {}): Harness {
       return Response.json({ ok: true });
     },
   } as unknown as Fetcher;
-  h.env = { ...(env as unknown as Env), INSTALLER_STATE: counting, ...(opts.backend === false ? {} : { ARCANUM_BACKEND_SERVICE: backend }), ...(opts.mailer === false ? {} : { ARCANUM_MAILER_SERVICE: mailer }) };
+  h.env = { ...(env as unknown as Env), INSTALLER_STATE: counting, ...(opts.backend === false ? {} : { ARCANUM_BACKEND_SERVICE: backend }), ...(opts.mailer === false ? {} : { ARCANUM_MAILER_SERVICE: mailer }), AUTO_UPDATE_RUNNER: opts.runner ? env.AUTO_UPDATE_RUNNER : undefined };
   return h;
 }
 
@@ -510,5 +517,189 @@ describe('the cron', () => {
       expect(html).toContain(`<section id="s-auto" class="card hidden">\n      <h2>${title}</h2>`);
       expect(html).toContain("api('api/auto-update'");
     }
+  });
+});
+
+describe('the runner (a Durable Object: the steps back to back)', () => {
+  const stub = () => env.AUTO_UPDATE_RUNNER!.get(env.AUTO_UPDATE_RUNNER!.idFromName('auto-update'));
+  const alarmAt = () => runInDurableObject(stub(), (_: unknown, state: DurableObjectState) => state.storage.getAlarm());
+  // Its alarms fire by themselves (as on Cloudflare): wait for what they do.
+  async function until(what: () => Promise<boolean>, ms = 25_000) {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) if (await what()) return;
+    throw new Error('the runner did not get there');
+  }
+  const installedAs = (version: string) => async () => (await loadState(env as never)).installed?.version === version;
+  async function useRunner(h: Harness, extra: Partial<Env> = {}) {
+    runnerHooks.env = () => ({ ...h.env, ...extra });
+    runnerHooks.steps = 0;
+    await runInDurableObject(stub(), (_: unknown, state: DurableObjectState) => state.storage.deleteAlarm());
+  }
+
+  it('the cron checks every 10 minutes', () => {
+    expect(AUTO_UPDATE_CRON).toBe('*/10 * * * *');
+  });
+
+  it('runs an update to the end through its alarms, no tick in between, then mails', async () => {
+    await install();
+    fakes.releases.offerUpdate = true;
+    const h = harness({ runner: true });
+    await useRunner(h);
+    const ticks = h.writes();
+    expect((await autoUpdateTick(h.env, night())).action).toBe('started');
+    expect(h.writes()).toBe(ticks + 1); // the tick: only marking it started
+    await until(installedAs(NEXT_VERSION));
+    await until(async () => !(await loadState(env as never)).autoUpdate!.running);
+    const s = await loadState(env as never);
+    // One step per alarm, every step of the plan.
+    expect(runnerHooks.steps).toBe(Object.keys(s.steps).length);
+    expect(s.autoUpdate!.last).toMatchObject({ version: NEXT_VERSION, ok: true });
+    await until(async () => h.mails.length === 1);
+    expect(h.mails[0].subject).toBe(`Arcanum is bijgewerkt naar ${NEXT_VERSION}`);
+    expect(await alarmAt()).toBeNull();
+    // Nothing more: a tick afterwards is idle again.
+    const writes = h.writes();
+    expect((await autoUpdateTick(h.env, night())).action).toBe('none');
+    expect(h.writes()).toBe(writes);
+  });
+
+  it('after a "retry" (its own update, the new installer not there yet) it waits ~15 s; then the new code goes on', async () => {
+    await install();
+    fakes.releases.offerSelfUpdate = true;
+    const h = harness({ runner: true });
+    await useRunner(h);
+    expect((await autoUpdateTick(h.env, night())).detail).toBe(SELF_UPDATE_VERSION);
+    await until(async () => ((await alarmAt()) ?? 0) > Date.now() + 5_000);
+    const wait = (await alarmAt())! - Date.now();
+    expect(wait).toBeGreaterThan(10_000);
+    expect(wait).toBeLessThanOrEqual(15_000);
+    const s = await loadState(env as never);
+    expect(s.steps['installer:self'].status).toBe('done');
+    expect(s.autoUpdate!.running!.retries).toBe(1);
+    // Its own upload: the runner's binding, its class created the first time.
+    const installer = fakes.cf.scripts.get('arcanum-installer')!;
+    expect(installer.metadata.bindings).toContainEqual({ type: 'durable_object_namespace', name: 'AUTO_UPDATE_RUNNER', class_name: 'AutoUpdateRunner' });
+    expect(installer.metadata.migrations).toEqual({ new_tag: 'installer-v1', steps: [{ new_sqlite_classes: ['AutoUpdateRunner'] }] });
+    expect(fakes.cf.migrationTags.get('arcanum-installer')).toBe('installer-v1');
+    // The alarm runs the new installer (same storage, new code).
+    runnerHooks.env = () => ({ ...h.env, INSTALLER_RELEASE: SELF_UPDATE_VERSION });
+    expect(await runDurableObjectAlarm(stub())).toBe(true);
+    await until(installedAs(SELF_UPDATE_VERSION));
+  });
+
+  it('a retry that never ends fails the update after MAX_RETRIES', async () => {
+    await install();
+    fakes.releases.offerSelfUpdate = true;
+    const h = harness(); // started without waking the runner: its steps run by hand here
+    await autoUpdateTick(h.env, night());
+    expect((await runnerStep(h.env)).result).toEqual({ action: 'step', detail: 'installer:self' });
+    let last;
+    for (let i = 0; i < 40; i++) {
+      last = await runnerStep(h.env);
+      if (last.result.action !== 'retry') break;
+      expect(last.next).toBe(15_000);
+    }
+    expect(last!.result.action).toBe('failed');
+    expect(last!.next).toBeNull();
+    expect((await loadState(env as never)).autoUpdate!.failure).toMatchObject({ version: SELF_UPDATE_VERSION, count: 1 });
+  });
+
+  it('a failure stops it: mail, no next alarm, the next night once more', async () => {
+    await install();
+    fakes.releases.offerUpdate = true;
+    const h = harness({ runner: true });
+    await useRunner(h);
+    fakes.cf.failOnce(/^PUT \/accounts\/[^/]+\/workers\/scripts\/arcanum-backend$/, 'Simulated outage');
+    await autoUpdateTick(h.env, night());
+    await until(async () => !!(await loadState(env as never)).autoUpdate!.failure);
+    await until(async () => (await alarmAt()) === null);
+    const s = await loadState(env as never);
+    expect(s.autoUpdate!.failure).toMatchObject({ count: 1, detail: expect.stringContaining('Simulated outage') });
+    expect(s.autoUpdate!.running).toBeUndefined();
+    await until(async () => h.mails.length === 1);
+    expect(h.mails[0].subject).toBe(`Bijwerken naar Arcanum ${NEXT_VERSION} is mislukt`);
+    expect((await autoUpdateTick(h.env, night(1))).action).toBe('started');
+    await until(installedAs(NEXT_VERSION));
+  });
+
+  it('the tick is its watchdog: it wakes the runner when no step went for 5 minutes, else leaves it (no KV write)', async () => {
+    await install();
+    fakes.releases.offerUpdate = true;
+    const quiet = harness();
+    await autoUpdateTick(quiet.env, night());
+    expect((await runnerStep(quiet.env)).result.action).toBe('step'); // the runner ran a step, then was cut off
+    const lastStepAt = Date.parse((await loadState(env as never)).autoUpdate!.running!.lastStepAt!);
+    const h = harness({ runner: true });
+    await useRunner(h);
+    expect((await autoUpdateTick(h.env, new Date(lastStepAt + 4 * 60 * 1000))).action).toBe('running');
+    expect(await alarmAt()).toBeNull();
+    expect(runnerHooks.steps).toBe(0);
+    expect((await autoUpdateTick(h.env, new Date(lastStepAt + 6 * 60 * 1000))).action).toBe('kicked');
+    expect(h.writes()).toBe(0);
+    await until(installedAs(NEXT_VERSION));
+    expect(runnerHooks.steps).toBeGreaterThan(5);
+  });
+
+  it('an update started without the runner (an older installer) is taken over by it at the next tick', async () => {
+    await install();
+    fakes.releases.offerUpdate = true;
+    const old = harness();
+    expect((await autoUpdateTick(old.env, night())).action).toBe('started');
+    expect((await autoUpdateTick(old.env, new Date(night().getTime() + 10 * 60 * 1000))).action).toBe('step'); // one step per tick
+    const h = harness({ runner: true });
+    await useRunner(h);
+    expect((await autoUpdateTick(h.env, new Date(night().getTime() + 11 * 60 * 1000))).action).toBe('kicked');
+    await until(installedAs(NEXT_VERSION));
+    await until(async () => !(await loadState(env as never)).autoUpdate!.running);
+    expect(runnerHooks.steps).toBe(Object.keys((await loadState(env as never)).steps).length - 1);
+  });
+
+  it('never runs a step at the same time as someone else', async () => {
+    await install();
+    fakes.releases.offerUpdate = true;
+    const h = harness(); // not woken: the test plays the runner
+    await autoUpdateTick(h.env, night());
+    // The page refuses a step by hand while the automatic update runs.
+    const manual = await call('POST', '/api/step', { id: 'secrets' });
+    expect(manual.status).toBe(409);
+    expect(manual.body.error).toContain('automatisch bijgewerkt');
+    // A lock held by a tick (or the page): the runner waits.
+    await patchState((s) => {
+      s.autoUpdate!.lock = new Date(Date.now() + 60 * 1000).toISOString();
+      s.autoUpdate!.lockBy = 'tick';
+    });
+    const uploads = fakes.cf.uploads;
+    expect(await runnerStep(h.env)).toEqual({ result: { action: 'locked' }, next: 15_000 });
+    expect(fakes.cf.uploads).toBe(uploads);
+    // A tick meanwhile neither: it sees the lock.
+    expect((await autoUpdateTick(h.env, new Date())).action).toBe('locked');
+    // Its own lock (an invocation that was cut off): it goes on.
+    await patchState((s) => (s.autoUpdate!.lockBy = 'runner'));
+    expect((await runnerStep(h.env)).result.action).toBe('step');
+  });
+
+  it("the installer's own upload: the runner's class is created once, later uploads keep it", () => {
+    const descriptor = { name: 'arcanum-installer', main_module: 'index.js', compatibility_date: '2026-09-11', compatibility_flags: [], public_entry: false, observability: null, bindings: [{ type: 'kv_namespace' as const, name: 'INSTALLER_STATE', namespace: 'x' }], durable_object_migrations: [], assets: null, env: {} };
+    const first = installerUploadMetadata(descriptor, { kvNamespaceId: 'kv', releaseVersion: '1', secrets: {}, runner: { currentMigrationTag: null } });
+    expect(first.migrations).toEqual({ new_tag: 'installer-v1', steps: [{ new_sqlite_classes: ['AutoUpdateRunner'] }] });
+    expect(first.bindings).toContainEqual({ type: 'durable_object_namespace', name: 'AUTO_UPDATE_RUNNER', class_name: 'AutoUpdateRunner' });
+    const again = installerUploadMetadata(descriptor, { kvNamespaceId: 'kv', releaseVersion: '2', secrets: {}, runner: { currentMigrationTag: INSTALLER_DO_MIGRATIONS.at(-1)!.tag } });
+    expect(again.migrations).toBeUndefined();
+    expect(again.bindings).toContainEqual({ type: 'durable_object_namespace', name: 'AUTO_UPDATE_RUNNER', class_name: 'AutoUpdateRunner' });
+    // As the bootstrapper uploads it: no runner.
+    const plain = installerUploadMetadata(descriptor, { kvNamespaceId: 'kv', releaseVersion: '1', secrets: {} });
+    expect(plain.migrations).toBeUndefined();
+    expect((plain.bindings as { type: string }[]).some((b) => b.type === 'durable_object_namespace')).toBe(false);
+  });
+
+  it('a second self-update re-uploads with the tag in place: no migration, accepted', async () => {
+    await install();
+    fakes.releases.offerSelfUpdate = true;
+    expect((await call('POST', '/api/release', { version: SELF_UPDATE_VERSION })).status).toBe(200);
+    expect((await call('POST', '/api/step', { id: 'installer:self' })).body.status).toBe('done');
+    expect(fakes.cf.scripts.get('arcanum-installer')!.metadata.migrations).toBeDefined();
+    const again = await call('POST', '/api/step', { id: 'installer:self' });
+    expect(again.body.status, again.body.detail).toBe('done');
+    expect(fakes.cf.scripts.get('arcanum-installer')!.metadata.migrations).toBeUndefined();
+    expect(fakes.cf.scripts.get('arcanum-installer')!.metadata.bindings).toContainEqual({ type: 'durable_object_namespace', name: 'AUTO_UPDATE_RUNNER', class_name: 'AutoUpdateRunner' });
   });
 });

@@ -286,7 +286,8 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
     const previous = await cf.currentDeployment(accountId, target.script).catch(() => null);
     const env = ctx.env as unknown as Record<string, string | undefined>;
     const secrets = Object.fromEntries(Object.entries(descriptor.env).filter(([, spec]) => spec.kind === 'secret').map(([name]) => [name, env[name]]));
-    const metadata = installerUploadMetadata(descriptor, { kvNamespaceId: kv, releaseVersion: release.version, secrets });
+    // With the runner of automatic updates (its Durable Object created the first time only).
+    const metadata = installerUploadMetadata(descriptor, { kvNamespaceId: kv, releaseVersion: release.version, secrets, runner: { currentMigrationTag: await cf.getMigrationTag(accountId, target.script) } });
     // Automatic updates (auto-update.ts): the installer reaches the backend
     // (the quiet check) and the mailer (the owner's mails) through service
     // bindings it gives itself here - to the Workers as this installation named them.

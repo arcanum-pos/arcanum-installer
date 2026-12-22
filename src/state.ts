@@ -181,9 +181,21 @@ export interface AutoUpdateState {
   postponedUntil?: string;
   // An automatic update under way: the version, the night (local date) it
   // started, retries of the current step.
-  running?: { version: string; from: string | null; startedAt: string; night: string; retries: number; notesUrl?: string };
+  running?: {
+    version: string;
+    from: string | null;
+    startedAt: string;
+    night: string;
+    retries: number;
+    notesUrl?: string;
+    // The last step run, and whether the runner (Durable Object) has taken over.
+    lastStepAt?: string;
+    runner?: boolean;
+  };
   // A tick running a step (one at a time): until when.
   lock?: string;
+  // Who holds it: the runner, or a tick (the cron without the runner).
+  lockBy?: 'runner' | 'tick';
   // Failed automatic updates of `version`: the first is retried the next
   // night, the second pauses until someone acts on the page.
   failure?: { version: string; count: number; night: string; step: string; detail: string; at: string };

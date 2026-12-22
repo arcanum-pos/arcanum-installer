@@ -300,6 +300,7 @@ const nl = {
   },
 
   api: {
+    autoUpdateRunning: (version: string) => `Arcanum wordt nu automatisch bijgewerkt naar ${version} - wacht tot dat klaar is`,
     mailMissing: (fields: string) => `Vul nog in: ${fields}`,
     smsMissing: (fields: string) => `Vul nog in of verbeter: ${fields}`,
     smsSenderTooLong: (n: number) => `Een afzendernaam heeft hoogstens 11 tekens (deze heeft er ${n}) - dat is de grens van Twilio en de operatoren`,

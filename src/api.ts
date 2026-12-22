@@ -11,6 +11,7 @@ import { compareVersions, installable, ReleaseError, releaseIndexFor } from './r
 import { deployedName, directShouldClose, startClientOf, INSTALLER_KEY_SECRET, installationStarted, isAdmin, loadState, loginChangeActive, publicUrl, rootSecret, saveState, sealValue, selfHosted, unsealValue, workersDevUrl, type InstallerState } from './state';
 import { driveStep, planSteps, selectRelease } from './steps';
 import { autoUpdateInfo, autoUpdateSettings, autoUpdateStatus } from './auto-update';
+import { MANUAL_ACTIVE_MS } from './auto-update-rules';
 import { safeEqual } from './crypto';
 import { applyChange, changeInfo, changesIdentity, dropExpiredSnapshot, providerIdentity, readLoginProvider, TEST_CALLBACK_PATH, undoChange } from './login-change';
 import { addClientUris } from './auth-client';
@@ -702,6 +703,15 @@ export async function handleApi(request: Request, env: Env, path: string): Promi
       // The self-update comes first; nothing of Arcanum changes until it's done.
       if (state.release!.blueprint.installer && id !== 'installer:self' && state.steps['installer:self']?.status !== 'done') {
         return json({ error: t.api.selfUpdateFirst }, 409);
+      }
+      // An automatic update runs its steps (auto-update.ts) - never a step
+      // by hand at the same time. Stuck for 15 minutes: the page takes over.
+      const auto = state.autoUpdate;
+      if (auto?.running) {
+        if (Date.now() - Date.parse(auto.running.lastStepAt ?? auto.running.startedAt) < MANUAL_ACTIVE_MS || (auto.lock && Date.parse(auto.lock) > Date.now())) {
+          return json({ error: t.api.autoUpdateRunning(auto.running.version) }, 409);
+        }
+        delete auto.running;
       }
       // Kubernetes: no Cloudflare token — the installer talks to its own cluster.
       const token = selfHosted(state) ? null : await tokenFor(env, state, sessionId);

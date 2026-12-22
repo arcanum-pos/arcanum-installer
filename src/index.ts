@@ -5,6 +5,9 @@
 import type { Env } from './env';
 import { handleApi } from './api';
 import { autoUpdateTick } from './auto-update';
+
+// The runner of automatic updates (a Durable Object of this Worker).
+export { AutoUpdateRunner } from './auto-update-runner';
 import { page } from './ui';
 import { localeOf, MESSAGES } from './i18n';
 import { loadState, publicUrl, rootSecret } from './state';
