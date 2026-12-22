@@ -7,14 +7,14 @@ import { checkLoginAllowed, clearedCookie, newSessionCookie, recordLoginFailure,
 import { handoff, isBootstrapped } from './bootstrap';
 import { canSignInWithAccount } from './oidc';
 import { Cloudflare, CloudflareError } from './cloudflare';
-import type { WorkerDescriptor } from './contract';
-import { compareVersions, fetchManifest, fetchReleaseJson, installable, ReleaseError, releaseIndexFor } from './releases';
+import { compareVersions, installable, ReleaseError, releaseIndexFor } from './releases';
 import { deployedName, directShouldClose, startClientOf, INSTALLER_KEY_SECRET, installationStarted, isAdmin, loadState, loginChangeActive, publicUrl, rootSecret, saveState, sealValue, selfHosted, unsealValue, workersDevUrl, type InstallerState } from './state';
-import { blueprintFrom, planSteps, runStep } from './steps';
+import { driveStep, planSteps, selectRelease } from './steps';
+import { autoUpdateInfo, autoUpdateSettings, autoUpdateStatus } from './auto-update';
 import { safeEqual } from './crypto';
 import { applyChange, changeInfo, changesIdentity, dropExpiredSnapshot, providerIdentity, readLoginProvider, TEST_CALLBACK_PATH, undoChange } from './login-change';
 import { addClientUris } from './auth-client';
-import { MESSAGES, messageOf, textsFor, type Messages } from './i18n';
+import { localeOf, MESSAGES, messageOf, textsFor, type Messages } from './i18n';
 import { applyWorker } from './kubernetes/steps';
 import { DEFAULT_PUBLISH_BFF, putUpContainer } from './docker/steps';
 import { DEFAULT_COMPOSE_COMMAND } from './docker/compose-steps';
@@ -265,6 +265,8 @@ export async function status(env: Env, state: InstallerState, sessionId: string,
       staged: state.loginChange?.staged ? { issuer: state.loginChange.staged.login.issuer } : null,
       applied: state.loginChange?.applied ? { at: state.loginChange.applied.at, undoUntil: state.loginChange.applied.undoUntil, phase: state.loginChange.applied.phase } : null,
     },
+    // Automatic updates, from the state only (GET /api/auto-update adds the release waiting).
+    autoUpdate: autoUpdateStatus(state),
     behindArcanum: state.behindArcanum
       ? { installerUrl: url ? `${url}/installer/` : null, publicAccessRemoved: !!state.behindArcanum.publicAccessRemoved, keptOpen: !!state.behindArcanum.keptOpen }
       : null,
@@ -596,6 +598,16 @@ export async function handleApi(request: Request, env: Env, path: string): Promi
       return sent.ok ? json({ ok: true, to }) : json({ error: t.api.smsTestFailed(sent.error) }, 502);
     }
 
+    // Automatic updates (auto-update.ts): what the page and the console show,
+    // and the page's settings (Uitstellen, time zone, the "updated" mail, try again).
+    if (path === '/api/auto-update' && request.method === 'GET') return json(await autoUpdateInfo(env, state));
+    if (path === '/api/auto-update' && request.method === 'POST') {
+      const changed = autoUpdateSettings(state, await body(request), t, localeOf(request));
+      if ('error' in changed) return json({ error: changed.error }, 400);
+      await saveState(env, state);
+      return json(await autoUpdateInfo(env, state));
+    }
+
     if (path === '/api/releases' && request.method === 'GET') {
       const index = await releaseIndexFor(env.RELEASES_INDEX_URL, state.instance?.channel);
       return json({ latest: index.latest, installed: state.installed?.version ?? null, releases: installable(index).map((r) => ({ version: r.version, prerelease: r.prerelease, releasedAt: r.released_at, notesUrl: r.notes_url })) });
@@ -610,25 +622,7 @@ export async function handleApi(request: Request, env: Env, path: string): Promi
       const index = await releaseIndexFor(env.RELEASES_INDEX_URL, state.instance?.channel);
       const entry = installable(index).find((r) => r.version === version);
       if (!entry) return json({ error: t.api.unknownRelease(String(version)) }, 400);
-      const manifest = await fetchManifest(entry.manifest_url);
-      const names = Object.keys(manifest.components);
-      const descriptors = await Promise.all(names.map((n) => fetchReleaseJson<WorkerDescriptor>(entry.manifest_url, manifest, `${n}.json`)));
-      const database = await fetchReleaseJson<{ databases: { name: string; tracked: boolean }[] }>(entry.manifest_url, manifest, 'database.json');
-      // A different version before the install completed: run every step
-      // again for it (resources and generated secrets are kept — all steps
-      // are idempotent), so no Worker of the old version stays behind.
-      if (state.release && state.release.version !== manifest.version) {
-        state.steps = {};
-        delete state.assets;
-      }
-      const blueprint = blueprintFrom(manifest, descriptors, database, t);
-      // An update that brings a different installer: it goes first, over
-      // this one (HOSTING_PLAN.md decision 4). A fresh install already runs
-      // the installer it needs.
-      if (state.installed && manifest.installer && env.INSTALLER_RELEASE !== manifest.version) {
-        blueprint.installer = { file: manifest.installer.file, script: installerScript(state, request) };
-      }
-      state.release = { version: manifest.version, manifestUrl: entry.manifest_url, manifest, blueprint };
+      await selectRelease(env, state, entry, installerScript(state, request), t);
       await saveState(env, state);
       return json(await status(env, state, sessionId, access, t));
     }
@@ -712,17 +706,11 @@ export async function handleApi(request: Request, env: Env, path: string): Promi
       // Kubernetes: no Cloudflare token — the installer talks to its own cluster.
       const token = selfHosted(state) ? null : await tokenFor(env, state, sessionId);
       if (!selfHosted(state) && !token) return json({ error: t.api.tokenAgain, needsToken: true }, 409);
-      try {
-        const outcome = await runStep(id, { env, state, cf: token ? cloudflareFor(env, token) : (null as unknown as Cloudflare), t, installerScript: installerScript(state, request), viaArcanum: access.via === 'arcanum' });
-        if (outcome.status === 'done') state.steps[id] = { status: 'done', at: new Date().toISOString(), detail: outcome.detail };
-        await saveState(env, state);
-        return json({ id, ...outcome });
-      } catch (err) {
-        const detail = messageOf(err, t);
-        state.steps[id] = { status: 'failed', at: new Date().toISOString(), detail };
-        await saveState(env, state);
-        return json({ id, status: 'failed', detail }, 200);
-      }
+      const outcome = await driveStep(id, { env, state, cf: token ? cloudflareFor(env, token) : (null as unknown as Cloudflare), t, installerScript: installerScript(state, request), viaArcanum: access.via === 'arcanum' });
+      // Finished by hand: an automatic update of this version is over too.
+      if (state.installed && state.autoUpdate?.running && state.installed.version === state.autoUpdate.running.version) delete state.autoUpdate.running;
+      await saveState(env, state);
+      return json({ id, ...outcome }, 200);
     }
   } catch (err) {
     if (err instanceof CloudflareError) return json({ error: t.api.cloudflare(err.message) }, err.status === 401 || err.status === 403 ? 400 : 502);

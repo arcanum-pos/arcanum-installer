@@ -151,6 +151,42 @@ to the installation's client at `login.kaboutersoft.be` (`PATCH
 /clients/self`, with the client's own id and secret — the workers.dev
 addresses keep working).
 
+## Automatic updates
+
+Always on for Cloudflare installations (INSTALLER_PLAN.md, "Automatic
+updates"); there is no off switch, only **Uitstellen** (up to 14 days; when
+it ends, updates resume and the owner gets a mail). `src/auto-update.ts`,
+rules in `src/auto-update-rules.ts`.
+
+- **Cron:** the installer sets its own Cron Trigger (`* * * * *`, PUT
+  `…/workers/scripts/<name>/schedules`) at the end of every install
+  (`verify`) and in its own update. A tick with nothing to do only reads
+  the state - no KV write. A tick with work runs **one** step, through the
+  same `driveStep` as the setup page (a lock keeps a second tick out).
+- **When:** 03:00-06:00 in the installation's time zone (default
+  Europe/Brussels, settable on the page); the newest release in
+  `releases.json` that is 3 days past `released_at` (or `"urgent": true`);
+  stable channel only (dev-channel installations: by hand). Before it
+  starts: no open shift and no order/payment in the last hour, asked of the
+  backend (`GET /internal/activity`, `X-Installer-Key` =
+  `INSTALLER_INTERNAL_KEY`, which the installer gives every backend that
+  declares it). No binding yet, or a backend answering 404: the window only.
+  Once started it runs to the end.
+- **Bindings:** its own update gives the installer `ARCANUM_BACKEND_SERVICE`
+  and `ARCANUM_MAILER_SERVICE` (the installation's Workers by name).
+- **Mails** (through the installation's mailer and `MAIL_CONFIG`, to the
+  owner and the admin addresses): updated (can be switched off), failed,
+  paused after a second failure, postponement over, 7 nights in a row
+  without a quiet window. No mail set up: the page shows it only.
+- **Failure:** stop, keep the steps; the next night tries once more; a
+  second failure pauses until someone presses *Opnieuw proberen*.
+- **Token not remembered:** no automatic updates; the page warns.
+- `GET /api/auto-update` → `{ ok, reason?, postponedUntil?, lastUpdate?, … }`
+  (reason: `token`, `paused`, `failed`, `postponed`, `channel`,
+  `selfHosted`, `notInstalled`) - for the console through the bff;
+  `POST /api/auto-update` `{ postponeDays | timeZone | updatedMail | resume }`.
+- Kubernetes / compose: not yet.
+
 ## Filling in a login provider
 
 [docs/login-provider.md](docs/login-provider.md) explains the fields

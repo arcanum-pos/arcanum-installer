@@ -13,6 +13,16 @@
 // passed through inside these sentences.
 const nl = {
   page: {
+    autoTitle: 'Automatisch bijwerken',
+    autoIntro: 'Arcanum werkt zichzelf bij, \'s nachts in de rustige uren (03:00-06:00), drie dagen nadat een versie uitkomt - nooit tijdens een event: niet zolang er een shift open staat of er het voorbije uur besteld of betaald werd.',
+    autoPostponeLabel: 'Uitstellen (bijvoorbeeld voor een festival)',
+    autoPostpone: 'Uitstellen',
+    autoCancelPostpone: 'Uitstel opheffen',
+    autoTimeZone: 'Tijdzone van de rustige uren',
+    autoSave: 'Opslaan',
+    autoUpdatedMail: 'Mail me na elke update',
+    autoResume: 'Opnieuw proberen',
+    autoRememberToken: 'Token onthouden',
     kubeTitle: 'Publiek adres',
     kubeIntro: 'Arcanum draait in je eigen cluster. Leid je eigen adres naar de Service <code>tresjr-bff</code>, poort 8080 (ook WebSockets) - met je Ingress, Gateway of een Cloudflare Tunnel - en geef dat adres hier.',
     kubePublicUrl: 'Publiek adres (https - of http://localhost om te testen)',
@@ -131,6 +141,23 @@ const nl = {
   },
 
   script: {
+    autoDays: '{n} dagen',
+    autoWindow: 'Rustige uren: {start}-{end} ({tz}). Volgende keer: {next}.',
+    autoPending: 'Versie {version} staat klaar en wordt geïnstalleerd vanaf {from}.',
+    autoPendingNow: 'Versie {version} staat klaar en wordt in de volgende rustige uren geïnstalleerd.',
+    autoUpToDate: 'Er is geen nieuwere versie.',
+    autoRunning: 'Bezig met bijwerken naar {version} (gestart {at}).',
+    autoLastOk: 'Laatst bijgewerkt: {version}, {at}.',
+    autoLastFailed: 'De laatste poging naar {version} ({at}) stopte bij "{step}": {detail}',
+    autoFailedRetry: 'De installer probeert het de volgende nacht nog één keer.',
+    autoPaused: 'Automatisch bijwerken staat op pauze na twee mislukte pogingen. Bekijk de fout hierboven en probeer opnieuw (of werk hieronder zelf bij).',
+    autoPostponed: 'Uitgesteld tot {until}. Daarna werkt Arcanum zichzelf weer bij, en krijg je een mail.',
+    autoBlocked: 'Al {nights} nachten (sinds {since}) was het niet rustig genoeg om bij te werken.',
+    autoToken: 'Deze installatie werkt zichzelf niet bij: het Cloudflare-token wordt niet onthouden. Plak het token opnieuw onder Geavanceerd → Cloudflare-token, met "onthouden" aangevinkt.',
+    autoSelfHosted: 'Automatisch bijwerken komt later voor deze installatievorm (Kubernetes, Docker). Werk tot dan zelf bij met de knop hieronder.',
+    autoDevChannel: 'Deze installatie volgt de ontwikkelversies: die worden niet automatisch geïnstalleerd. Werk zelf bij met de knop hieronder.',
+    autoNoMail: 'Er is geen e-mail ingesteld (Geavanceerd → E-mail): je krijgt over updates geen mail, alleen wat hier staat.',
+    autoSaved: 'Opgeslagen.',
     kubeIntroLine: 'Installeert Arcanum in je eigen Kubernetes-cluster. Je gegevens blijven daar.',
     kubeAwaitingHandoff: 'Deze installer staat klaar in je cluster, maar werd nog niet overgedragen. Open hem via de link uit stap 4 op arcanum.kaboutersoft.be (http://localhost:8080/handoff?code=…) terwijl de port-forward loopt. Die pagina al gesloten? Haal daar een nieuwe overdracht en installeer die met helm upgrade.',
     kubeSummary: 'Adres: {url} · namespace {namespace}',
@@ -466,6 +493,27 @@ const nl = {
   },
 
   // The installation's own client at login.kaboutersoft.be (auth-client.ts).
+  // Automatic updates (auto-update.ts): the page's settings, the owner's mails.
+  auto: {
+    badDays: (max: number) => `Kies een aantal dagen van 0 tot ${max}`,
+    badTimeZone: (tz: string) => `Onbekende tijdzone: ${tz} (bijvoorbeeld Europe/Brussels)`,
+    badSetting: 'Ongeldige instelling',
+    notFinished: 'Alle stappen zijn gedaan, maar de installatie staat niet op de nieuwe versie',
+    tokenGone: 'Het Cloudflare-token wordt niet meer onthouden',
+    reasonShift: 'er staat een shift open',
+    reasonActivity: 'er werd het voorbije uur nog besteld of betaald',
+    reasonUnknown: 'Arcanum kon niet zeggen of het rustig was',
+    mailUpdatedSubject: (version: string) => `Arcanum is bijgewerkt naar ${version}`,
+    mailUpdatedText: (version: string, notes: string, url: string) => `Arcanum (${url}) is vannacht automatisch bijgewerkt naar ${version}.\n\nWat er nieuw is: ${notes}\n\nDeze mail kun je uitzetten in de installer, bij Automatisch bijwerken.`,
+    mailFailedSubject: (version: string) => `Bijwerken naar Arcanum ${version} is mislukt`,
+    mailFailedText: (version: string, step: string, detail: string, installer: string) => `Het automatisch bijwerken naar ${version} is gestopt bij de stap "${step}": ${detail}\n\nArcanum werkt gewoon verder op de vorige versie. De installer probeert het de volgende nacht nog één keer. Je kunt ook zelf bijwerken: ${installer}`,
+    mailPausedText: (version: string, step: string, detail: string, installer: string) => `Het automatisch bijwerken naar ${version} is voor de tweede keer gestopt bij de stap "${step}": ${detail}\n\nAutomatisch bijwerken staat nu op pauze tot iemand het bekijkt. Arcanum werkt gewoon verder. Open de installer om het opnieuw te proberen: ${installer}`,
+    mailResumedSubject: 'Arcanum werkt zichzelf weer bij',
+    mailResumedText: (installer: string) => `Het uitstel van de automatische updates is voorbij: Arcanum werkt zichzelf weer bij, 's nachts in de rustige uren.\n\nOpnieuw uitstellen kan in de installer: ${installer}`,
+    mailBlockedSubject: 'Arcanum kan zichzelf niet bijwerken',
+    mailBlockedText: (nights: number, since: string, reason: string, installer: string) => `Er staat een nieuwe versie van Arcanum klaar, maar al ${nights} nachten op rij (sinds ${since}) was het nooit rustig genoeg om bij te werken: ${reason}.\n\nSluit open shifts af na het event. Wil je zelf bijwerken: ${installer}`,
+  },
+
   authClient: {
     refused: (issuer: string, status: number) => `${issuer} weigert de client van deze installatie (HTTP ${status})`,
     notAdded: (issuer: string, detail: string) => `${issuer} kon de adressen niet toevoegen (HTTP ${detail})`,

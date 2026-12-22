@@ -14,6 +14,8 @@ export interface ReleaseIndexEntry {
   format_version?: number;
   manifest_url: string;
   notes_url: string;
+  // A security fix: automatic updates skip the 3-day wait (auto-update.ts).
+  urgent?: boolean;
 }
 
 export interface ReleaseIndex {

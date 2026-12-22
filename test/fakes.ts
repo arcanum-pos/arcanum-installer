@@ -61,6 +61,8 @@ export class FakeCloudflare {
   secretDeletes: { script: string; name: string }[] = [];
   // Secrets set one by one (PUT …/secrets, what `wrangler secret put` does).
   secretPuts: { script: string; name: string; text: string }[] = [];
+  // Cron Triggers per script.
+  schedules = new Map<string, string[]>();
   uploads = 0;
   private seq = 0;
 
@@ -219,6 +221,15 @@ export class FakeCloudflare {
       return ok(null);
     }
 
+    // Cron Triggers (PUT replaces them all).
+    const sched = rest.match(/^\/workers\/scripts\/([^/]+)\/schedules$/);
+    if (sched && method === 'PUT') {
+      if (!this.scripts.has(sched[1])) return fail(404, 'Worker not found', 10007);
+      const list = (await request.json()) as { cron: string }[];
+      if (!Array.isArray(list) || list.some((c) => typeof c.cron !== 'string')) return fail(400, 'bad schedules');
+      this.schedules.set(sched[1], list.map((c) => c.cron));
+      return ok({ schedules: list });
+    }
     const sub = rest.match(/^\/workers\/scripts\/([^/]+)\/subdomain$/);
     if (sub && method === 'GET') {
       if (!this.scripts.has(sub[1])) return fail(404, 'Worker not found', 10007);
@@ -344,6 +355,9 @@ export class FakeReleases {
   tampered = new Set<string>();
   offerUpdate = false;
   offerSelfUpdate = false;
+  // Per version: when it was released (releases.json released_at), and the urgent flag.
+  releasedAt: Record<string, string> = {};
+  urgent = new Set<string>();
   // The fetch cache mode of every releases.json request.
   indexCacheModes: (RequestInit['cache'] | undefined)[] = [];
   assetFiles: Record<string, { hash: string; size: number; contentType: string; chunk: string }> = {};
@@ -368,6 +382,8 @@ export class FakeReleases {
     r.versions.set('0.1.1', await r.publish('0.1.1', fixture.workers, fixture.database));
     const workers = structuredClone(fixture.workers) as any;
     workers['arcanum-bff'].env.INSTALLER_INTERNAL_KEY = { kind: 'secret', source: 'optional' };
+    // The backend's quiet check for automatic updates (/internal/activity).
+    workers['arcanum-backend'].env.INSTALLER_INTERNAL_KEY = { kind: 'secret', source: 'optional', note: 'installer quiet check (/internal/activity)' };
     workers['arcanum-bff'].env.ARCANUM_VERSION = { kind: 'var', source: 'optional' };
     // The login provider, the bff's own too (it no longer asks the backend).
     Object.assign(workers['arcanum-bff'].env, {
@@ -407,7 +423,7 @@ export class FakeReleases {
   }
 
   index() {
-    const entry = (version: string) => ({ version, tag: `v${version}`, prerelease: true, released_at: '2026-09-25T12:00:00.000Z', format_version: 1, manifest_url: `${releaseBase(version)}/manifest.json`, notes_url: `https://releases.test/tag/v${version}` });
+    const entry = (version: string) => ({ version, tag: `v${version}`, prerelease: true, released_at: this.releasedAt[version] ?? '2026-09-25T12:00:00.000Z', format_version: 1, manifest_url: `${releaseBase(version)}/manifest.json`, notes_url: `https://releases.test/tag/v${version}`, ...(this.urgent.has(version) ? { urgent: true } : {}) });
     return {
       format: 'arcanum-releases-index',
       latest: null,

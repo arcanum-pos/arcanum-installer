@@ -163,6 +163,35 @@ export interface InstallerState {
   // deployment that was live before it (to roll back to in the dashboard).
   selfUpdate?: { from: string | null; to: string; at: string; previousDeploymentId: string | null; previousVersionId: string | null };
   loginChange?: LoginChange;
+  // This installer's own Worker name, as last seen by a step (verify, its
+  // own update): what the cron (no request to read it from) uploads over.
+  installerScript?: string;
+  // Automatic updates (auto-update.ts, INSTALLER_PLAN.md "Automatic updates").
+  autoUpdate?: AutoUpdateState;
+}
+
+export interface AutoUpdateState {
+  // IANA time zone of the quiet hours (default Europe/Brussels).
+  timeZone?: string;
+  // The "updated" mail (news only): on unless switched off.
+  updatedMail?: boolean;
+  // The language of the owner's mails: the page's, when settings were last saved.
+  locale?: 'nl' | 'fr' | 'en';
+  // "Uitstellen": no automatic update before this time (at most 14 days).
+  postponedUntil?: string;
+  // An automatic update under way: the version, the night (local date) it
+  // started, retries of the current step.
+  running?: { version: string; from: string | null; startedAt: string; night: string; retries: number; notesUrl?: string };
+  // A tick running a step (one at a time): until when.
+  lock?: string;
+  // Failed automatic updates of `version`: the first is retried the next
+  // night, the second pauses until someone acts on the page.
+  failure?: { version: string; count: number; night: string; step: string; detail: string; at: string };
+  paused?: boolean;
+  // Nights in a row an update was due but the installation was never quiet.
+  blocked?: { first: string; last: string; nights: number; mailed: boolean };
+  // The last automatic update that finished, or stopped.
+  last?: { version: string; at: string; ok: boolean; step?: string; detail?: string };
 }
 
 const KEY = 'state';

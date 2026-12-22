@@ -4,6 +4,7 @@
 // and updates them — itself first. See README.md and HOSTING_PLAN.md.
 import type { Env } from './env';
 import { handleApi } from './api';
+import { autoUpdateTick } from './auto-update';
 import { page } from './ui';
 import { localeOf, MESSAGES } from './i18n';
 import { loadState, publicUrl, rootSecret } from './state';
@@ -58,5 +59,18 @@ export default {
       return new Response(page(locale), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Language': locale, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, 'Content-Security-Policy': csp } });
     }
     return new Response('Not found', { status: 404 });
+  },
+
+  // Automatic updates (auto-update.ts): the installer's own Cron Trigger,
+  // set by itself (steps.ts). Errors are logged, never retried here: the
+  // next tick looks again.
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (!rootSecret(env)) return;
+    try {
+      const result = await autoUpdateTick(env);
+      if (result.action !== 'none') console.log('arcanum-installer: automatic update', result.action, result.detail ?? '');
+    } catch (err) {
+      console.error('arcanum-installer: automatic update tick failed', (err as Error).message);
+    }
   },
 };

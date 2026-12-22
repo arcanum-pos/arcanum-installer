@@ -212,6 +212,13 @@ export class Cloudflare {
     return this.call<{ name: string; enabled?: boolean }[]>('GET', `/zones/${zoneId}/email/sending/subdomains`);
   }
 
+  // A script's Cron Triggers (what wrangler sends for `triggers.crons`):
+  // replaces every schedule the script had. The installer sets its own
+  // (automatic updates, auto-update.ts).
+  setSchedules(accountId: string, scriptName: string, crons: string[]) {
+    return this.call<{ schedules: { cron: string }[] }>('PUT', `/accounts/${accountId}/workers/scripts/${scriptName}/schedules`, crons.map((cron) => ({ cron })));
+  }
+
   setWorkersDev(accountId: string, scriptName: string, enabled: boolean) {
     return this.call<unknown>('POST', `/accounts/${accountId}/workers/scripts/${scriptName}/subdomain`, { enabled, previews_enabled: false });
   }

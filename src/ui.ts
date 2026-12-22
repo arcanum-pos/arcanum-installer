@@ -339,6 +339,22 @@ const render = (lang: Locale, p: Messages['page'], texts: string) => /* html */ 
       </details>
     </section>
 
+    <section id="s-auto" class="card hidden">
+      <h2>${p.autoTitle}</h2>
+      <p class="soft">${p.autoIntro}</p>
+      <div data-auto-lines style="display:grid;gap:4px"></div>
+      <div data-auto-token class="hidden"><button type="button" class="secondary" data-auto-remember>${p.autoRememberToken}</button></div>
+      <div data-auto-resume class="hidden"><button type="button" data-auto-resume-button>${p.autoResume}</button></div>
+      <div data-auto-settings style="display:grid;gap:6px">
+        <label for="auto-days">${p.autoPostponeLabel}</label>
+        <div class="row"><select id="auto-days" style="width:auto"></select><button type="button" class="secondary" data-auto-postpone>${p.autoPostpone}</button><button type="button" class="secondary hidden" data-auto-cancel>${p.autoCancelPostpone}</button></div>
+        <label for="auto-tz">${p.autoTimeZone}</label>
+        <div class="row"><input id="auto-tz" type="text" list="auto-tz-list" autocomplete="off" style="width:auto;flex:1"><datalist id="auto-tz-list"></datalist><button type="button" class="secondary" data-auto-tz-save>${p.autoSave}</button></div>
+        <label class="row"><input type="checkbox" data-auto-mail> ${p.autoUpdatedMail}</label>
+      </div>
+      <p class="soft" data-auto-note></p>
+    </section>
+
     <section id="s-change" class="card hidden">
       <h2>${p.changeTitle}</h2>
       <p class="soft" data-change-notice></p>
@@ -540,7 +556,8 @@ function render() {
   }
   // The version is chosen right here, when Installeren is clicked.
   const ready = (kube ? kube.publicUrl : s.cloudflare) && s.login && s.admins;
-  $('[data-run]').disabled = !ready || running;
+  // An automatic update under way (auto-update.ts): not a second one by hand meanwhile.
+  $('[data-run]').disabled = !ready || running || !!(s.autoUpdate && s.autoUpdate.running);
   const chosen = $('#quick-version').value;
   const updating = s.installed && chosen && s.installed.version !== chosen;
   const sameRelease = s.release && chosen === s.release.version;
@@ -890,7 +907,66 @@ function googleHint() {
 }
 document.addEventListener('input', (ev) => { if (ev.target.id === 'issuer') googleHint(); });
 
-async function refresh() { status = await api('api/status'); render(); }
+async function refresh() { status = await api('api/status'); render(); if (!running) loadAuto(); }
+
+// Automatic updates (auto-update.ts): always on; Uitstellen, the time zone,
+// the "updated" mail, try again after a pause.
+let autoInfo = null;
+async function loadAuto() {
+  if (!status || !status.installed) { $('#s-auto').classList.add('hidden'); return; }
+  try { autoInfo = await api('api/auto-update'); renderAuto(); } catch { /* the rest of the page works without it */ }
+}
+function renderAuto() {
+  const a = autoInfo, box = $('#s-auto');
+  box.classList.toggle('hidden', !a || !status || !status.installed);
+  if (!a) return;
+  const lines = [];
+  const unsupported = a.reason === 'selfHosted' || a.reason === 'channel';
+  if (a.reason === 'selfHosted') lines.push(M.autoSelfHosted);
+  if (a.reason === 'channel') lines.push(M.autoDevChannel);
+  if (a.reason === 'token') lines.push(M.autoToken);
+  if (!unsupported) {
+    if (a.running) lines.push(fmt(M.autoRunning, { version: a.running.version, at: fmtDate(a.running.startedAt) }));
+    else if (a.pending) lines.push(a.pending.installFrom && Date.parse(a.pending.installFrom) > Date.now() ? fmt(M.autoPending, { version: a.pending.version, from: fmtDate(a.pending.installFrom) }) : fmt(M.autoPendingNow, { version: a.pending.version }));
+    else lines.push(M.autoUpToDate);
+    lines.push(fmt(M.autoWindow, { start: a.window.start, end: a.window.end, tz: a.timeZone, next: fmtDate(a.nextWindow) }));
+    if (a.postponedUntil) lines.push(fmt(M.autoPostponed, { until: fmtDate(a.postponedUntil) }));
+    if (a.lastUpdate && a.lastUpdate.ok) lines.push(fmt(M.autoLastOk, { version: a.lastUpdate.version, at: fmtDate(a.lastUpdate.at) }));
+    if (a.failure) lines.push(fmt(M.autoLastFailed, { version: a.failure.version, at: fmtDate(a.failure.at), step: a.failure.step, detail: a.failure.detail }));
+    if (a.reason === 'failed') lines.push(M.autoFailedRetry);
+    if (a.reason === 'paused') lines.push(M.autoPaused);
+    if (a.blockedNights) lines.push(fmt(M.autoBlocked, { nights: a.blockedNights.nights, since: a.blockedNights.since }));
+    if (!a.mailConfigured) lines.push(M.autoNoMail);
+  }
+  const el = $('[data-auto-lines]'); el.innerHTML = '';
+  for (const text of lines) { const line = document.createElement('p'); line.textContent = text; line.style.margin = '0'; if (text === M.autoToken || text === M.autoPaused) line.className = 'error'; el.append(line); }
+  $('[data-auto-token]').classList.toggle('hidden', a.reason !== 'token');
+  $('[data-auto-resume]').classList.toggle('hidden', a.reason !== 'paused' && a.reason !== 'failed');
+  $('[data-auto-settings]').classList.toggle('hidden', unsupported);
+  $('[data-auto-cancel]').classList.toggle('hidden', !a.postponedUntil);
+  const days = $('#auto-days');
+  if (!days.options.length) for (let n = 1; n <= 14; n++) { const o = document.createElement('option'); o.value = String(n); o.textContent = fmt(M.autoDays, { n }); days.append(o); }
+  if (document.activeElement !== $('#auto-tz')) $('#auto-tz').value = a.timeZone;
+  const list = $('#auto-tz-list');
+  if (!list.options.length) { let zones = ['Europe/Brussels', 'Europe/Amsterdam', 'Europe/Paris', 'Europe/London', 'UTC']; try { zones = Intl.supportedValuesOf('timeZone'); } catch {} for (const z of zones) { const o = document.createElement('option'); o.value = z; list.append(o); } }
+  $('[data-auto-mail]').checked = a.updatedMail;
+}
+async function autoSave(body, button) {
+  const note = $('[data-auto-note]'); note.textContent = '';
+  if (button) button.disabled = true;
+  try { autoInfo = await api('api/auto-update', body); renderAuto(); note.textContent = M.autoSaved; } catch (e) { note.textContent = e.message; } finally { if (button) button.disabled = false; }
+}
+$('[data-auto-postpone]').addEventListener('click', (e) => autoSave({ postponeDays: Number($('#auto-days').value) }, e.target));
+$('[data-auto-cancel]').addEventListener('click', (e) => autoSave({ postponeDays: 0 }, e.target));
+$('[data-auto-tz-save]').addEventListener('click', (e) => autoSave({ timeZone: $('#auto-tz').value.trim() }, e.target));
+$('[data-auto-mail]').addEventListener('change', (e) => autoSave({ updatedMail: e.target.checked }));
+$('[data-auto-resume-button]').addEventListener('click', (e) => autoSave({ resume: true }, e.target));
+// "Token onthouden": the token card under Geavanceerd, "onthouden" ticked.
+$('[data-auto-remember]').addEventListener('click', () => {
+  $('#advanced').open = true;
+  const form = $('#s-cloudflare form'); if (form && form.remember) form.remember.checked = true;
+  $('#s-cloudflare').scrollIntoView({ behavior: 'smooth' }); $('#token').focus();
+});
 
 // The installer out for a moment, not a failed step - every step is safe to
 // run again. Self-hosted: restarting (its own update): no answer, or a

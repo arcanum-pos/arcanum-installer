@@ -16,6 +16,12 @@ export interface Env {
   INSTALLER_RELEASE?: string;
   // releases.json of arcanum-releases (not the rate-limited GitHub API).
   RELEASES_INDEX_URL: string;
+  // Automatic updates (auto-update.ts): service bindings the installer gives
+  // itself on its own update (steps.ts 'installer:self') - the backend for
+  // the quiet check (/internal/activity), the mailer for the owner's mails.
+  // Absent on an installer from before (or a fresh one): window-only check, no mail.
+  ARCANUM_BACKEND_SERVICE?: Fetcher;
+  ARCANUM_MAILER_SERVICE?: Fetcher;
   // Tests only: the Cloudflare API base URL.
   CLOUDFLARE_API_BASE?: string;
   // Self-hosted on Kubernetes (SELF_HOSTING.md): the cluster's API, in this

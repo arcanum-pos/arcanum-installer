@@ -9,10 +9,11 @@ import { Cloudflare, CloudflareError } from './cloudflare';
 import { generateSecret, randomBytes, secretFits } from './crypto';
 import { planKubernetesSteps, runKubernetesStep } from './kubernetes/steps';
 import { installerUploadMetadata, secretsNeeded, uploadMetadata, type InstallContext, type WorkerDescriptor } from './contract';
-import { fetchReleaseJson, type Manifest } from './releases';
+import { fetchManifest, fetchReleaseJson, type Manifest, type ReleaseIndexEntry } from './releases';
 import { addClientUris } from './auth-client';
 import { deployedName, directShouldClose, INSTALLER_KEY_SECRET, publicUrl, sealValue, selfHosted, unsealValue, type Blueprint, type InstallerState } from './state';
 import { messageOf, type Messages } from './i18n';
+import { AUTO_UPDATE_CRON } from './auto-update-rules';
 
 export interface StepDef {
   id: string;
@@ -226,6 +227,7 @@ export async function installContext(
   ctx: StepContext,
   name: string,
   secrets: Record<string, string>,
+  // Gets INSTALLER_INTERNAL_KEY: the bff behind Arcanum, the backend (quiet check).
   linkInstaller: boolean,
   cloudflare: { currentMigrationTag: string | null; assetsJwt?: string } = { currentMigrationTag: null }
 ): Promise<InstallContext> {
@@ -285,11 +287,19 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
     const env = ctx.env as unknown as Record<string, string | undefined>;
     const secrets = Object.fromEntries(Object.entries(descriptor.env).filter(([, spec]) => spec.kind === 'secret').map(([name]) => [name, env[name]]));
     const metadata = installerUploadMetadata(descriptor, { kvNamespaceId: kv, releaseVersion: release.version, secrets });
+    // Automatic updates (auto-update.ts): the installer reaches the backend
+    // (the quiet check) and the mailer (the owner's mails) through service
+    // bindings it gives itself here - to the Workers as this installation named them.
+    for (const [binding, logical] of [['ARCANUM_BACKEND_SERVICE', 'arcanum-backend'], ['ARCANUM_MAILER_SERVICE', 'arcanum-mailer']] as const) {
+      if (await cf.scriptExists(accountId, deployedName(state, logical))) (metadata.bindings as unknown[]).push({ type: 'service', name: binding, service: deployedName(state, logical) });
+    }
     try {
       await cf.uploadScript(accountId, target.script, metadata, descriptor.modules ?? []);
     } catch (err) {
       throw new Error(s.selfUpdateFailed(messageOf(err, ctx.t)));
     }
+    state.installerScript = target.script;
+    await ensureSchedule(cf, accountId, target.script);
     state.selfUpdate = { from: ctx.env.INSTALLER_RELEASE ?? null, to: release.version, at: new Date().toISOString(), previousDeploymentId: previous?.id ?? null, previousVersionId: previous?.versionId ?? null };
     // Behind Arcanum: the upload may have switched the own address back on.
     if (ctx.viaArcanum && directShouldClose(state)) {
@@ -415,12 +425,19 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
     }
     // Behind Arcanum: the bff forwards /installer/* to this installer.
     const linkInstaller = worker.public_entry && !!state.behindArcanum && bffSupportsInstaller(descriptor);
+    // The backend's quiet check for automatic updates (/internal/activity):
+    // the same shared key, made now if the installer isn't behind Arcanum yet.
+    const quietCheckKey = !worker.public_entry && bffSupportsInstaller(descriptor);
+    if (quietCheckKey && !secrets[INSTALLER_KEY_SECRET]) {
+      secrets[INSTALLER_KEY_SECRET] = await generateSecret('hex32');
+      state.secrets = await sealValue(ctx.env, state, JSON.stringify(secrets));
+    }
     // A completion token is good for one upload (Cloudflare 100312 after
     // that, or after an hour): this step run again - something after the
     // upload failed, or the upload went through without us hearing back -
     // asks for a new one.
     if (worker.assets && state.assets?.completionJwt && (state.assets.used || assetSessionStale(state.assets))) await renewCompletion(ctx);
-    const context = await installContext(ctx, name, secrets, linkInstaller, {
+    const context = await installContext(ctx, name, secrets, linkInstaller || quietCheckKey, {
       currentMigrationTag: descriptor.durable_object_migrations.length ? await cf.getMigrationTag(accountId, script) : null,
       assetsJwt: worker.assets ? state.assets?.completionJwt : undefined,
     });
@@ -494,8 +511,71 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
       if (recorded < db.migrations.length) throw new Error(s.migrationsMissing(db.name, recorded, db.migrations.length));
     }
     state.installed = { version: release.version, at: new Date().toISOString() };
+    // Automatic updates: the installer's own Cron Trigger (also on a fresh
+    // install, whose installer the bootstrapper uploaded without one).
+    if (ctx.installerScript && (await cf.scriptExists(accountId, ctx.installerScript))) {
+      state.installerScript = ctx.installerScript;
+      await ensureSchedule(cf, accountId, ctx.installerScript);
+    }
     return { status: 'done', detail: s.verified(release.blueprint.workers.length) };
   }
 
   throw new Error(ctx.t.api.unknownStep(id));
+}
+
+// The installer's own Cron Trigger (automatic updates). Never fails a step:
+// without it the installation simply isn't updated by itself (the page says so).
+async function ensureSchedule(cf: Cloudflare, accountId: string, script: string): Promise<void> {
+  try {
+    await cf.setSchedules(accountId, script, [AUTO_UPDATE_CRON]);
+  } catch (err) {
+    console.warn('arcanum-installer: could not set its own schedule', (err as Error).message);
+  }
+}
+
+// The first step not done yet, in order (the installer's own update first).
+export function nextStep(state: InstallerState, t: Messages): StepDef | undefined {
+  if (!state.release) return undefined;
+  return planSteps(state.release.blueprint, state, t).find((step) => state.steps[step.id]?.status !== 'done');
+}
+
+// One step, recorded in the state (not saved): what the setup page does
+// per request, and the cron (auto-update.ts) per tick - the same code path.
+export async function driveStep(id: string, ctx: StepContext): Promise<StepOutcome | { status: 'failed'; detail: string }> {
+  try {
+    const outcome = await runStep(id, ctx);
+    if (outcome.status === 'done') ctx.state.steps[id] = { status: 'done', at: new Date().toISOString(), detail: outcome.detail };
+    return outcome;
+  } catch (err) {
+    const detail = messageOf(err, ctx.t);
+    ctx.state.steps[id] = { status: 'failed', at: new Date().toISOString(), detail };
+    return { status: 'failed', detail };
+  }
+}
+
+// A release chosen (the page's version picker, or the cron): its manifest
+// and descriptors read, the plan made (not saved). Another version than
+// the one under way starts every step again; an update whose release
+// carries another installer starts with that one (`installerScript`: this
+// installer's own Worker).
+export async function selectRelease(env: Env, state: InstallerState, entry: ReleaseIndexEntry, installerScript: string, t: Messages): Promise<void> {
+  const manifest = await fetchManifest(entry.manifest_url);
+  const names = Object.keys(manifest.components);
+  const descriptors = await Promise.all(names.map((n) => fetchReleaseJson<WorkerDescriptor>(entry.manifest_url, manifest, `${n}.json`)));
+  const database = await fetchReleaseJson<{ databases: { name: string; tracked: boolean }[] }>(entry.manifest_url, manifest, 'database.json');
+  // A different version before the install completed: run every step
+  // again for it (resources and generated secrets are kept - all steps
+  // are idempotent), so no Worker of the old version stays behind.
+  if (state.release && state.release.version !== manifest.version) {
+    state.steps = {};
+    delete state.assets;
+  }
+  const blueprint = blueprintFrom(manifest, descriptors, database, t);
+  // An update that brings a different installer: it goes first, over
+  // this one (HOSTING_PLAN.md decision 4). A fresh install already runs
+  // the installer it needs.
+  if (state.installed && manifest.installer && env.INSTALLER_RELEASE !== manifest.version) {
+    blueprint.installer = { file: manifest.installer.file, script: installerScript };
+  }
+  state.release = { version: manifest.version, manifestUrl: entry.manifest_url, manifest, blueprint };
 }
