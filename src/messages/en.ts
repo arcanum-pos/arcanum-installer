@@ -142,6 +142,7 @@ export default {
     autoPaused: 'Automatic updates are paused after two failed attempts. Look at the error above and try again (or update yourself below).',
     autoPostponed: 'Postponed until {until}. Then Arcanum updates itself again, and you get a mail.',
     autoBlocked: 'For {nights} nights (since {since}) it was not quiet enough to update.',
+    autoSchedule: 'This installation does not update itself: Cloudflare refused the installer\'s scheduled task ({detail}). A free Cloudflare account has at most 5; remove one in the dashboard, then update again.',
     autoToken: 'This installation does not update itself: the Cloudflare token is not remembered. Paste the token again under Advanced → Cloudflare token, with "remember" ticked.',
     autoSelfHosted: 'Automatic updates will come later for this kind of installation (Kubernetes, Docker). Until then, update yourself with the button below.',
     autoDevChannel: 'This installation follows the development builds: those are not installed automatically. Update yourself with the button below.',

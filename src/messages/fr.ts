@@ -142,6 +142,7 @@ export default {
     autoPaused: 'Les mises à jour automatiques sont en pause après deux échecs. Regardez l\'erreur ci-dessus et réessayez (ou mettez à jour vous-même ci-dessous).',
     autoPostponed: 'Reporté jusqu\'au {until}. Ensuite Arcanum se met de nouveau à jour, et vous recevez un mail.',
     autoBlocked: 'Depuis {nights} nuits (depuis le {since}) ce n\'était pas assez calme pour mettre à jour.',
+    autoSchedule: 'Cette installation ne se met pas à jour elle-même : Cloudflare a refusé la tâche planifiée de l\'installateur ({detail}). Un compte Cloudflare gratuit en a 5 au maximum ; supprimez-en une dans le tableau de bord, puis mettez à jour à nouveau.',
     autoToken: 'Cette installation ne se met pas à jour elle-même : le jeton Cloudflare n\'est pas mémorisé. Collez le jeton à nouveau sous Avancé → Jeton Cloudflare, avec "mémoriser" coché.',
     autoSelfHosted: 'La mise à jour automatique viendra plus tard pour ce type d\'installation (Kubernetes, Docker). D\'ici là, mettez à jour vous-même avec le bouton ci-dessous.',
     autoDevChannel: 'Cette installation suit les versions de développement : elles ne sont pas installées automatiquement. Mettez à jour vous-même avec le bouton ci-dessous.',

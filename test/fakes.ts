@@ -63,6 +63,8 @@ export class FakeCloudflare {
   secretPuts: { script: string; name: string; text: string }[] = [];
   // Cron Triggers per script.
   schedules = new Map<string, string[]>();
+  // Cloudflare refuses Cron Triggers (the account's limit is reached).
+  refuseSchedules = false;
   uploads = 0;
   private seq = 0;
 
@@ -225,6 +227,7 @@ export class FakeCloudflare {
     const sched = rest.match(/^\/workers\/scripts\/([^/]+)\/schedules$/);
     if (sched && method === 'PUT') {
       if (!this.scripts.has(sched[1])) return fail(404, 'Worker not found', 10007);
+      if (this.refuseSchedules) return fail(400, 'Exceeded the maximum number of cron triggers');
       const list = (await request.json()) as { cron: string }[];
       if (!Array.isArray(list) || list.some((c) => typeof c.cron !== 'string')) return fail(400, 'bad schedules');
       this.schedules.set(sched[1], list.map((c) => c.cron));

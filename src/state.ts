@@ -192,6 +192,9 @@ export interface AutoUpdateState {
   blocked?: { first: string; last: string; nights: number; mailed: boolean };
   // The last automatic update that finished, or stopped.
   last?: { version: string; at: string; ok: boolean; step?: string; detail?: string };
+  // The installer's own Cron Trigger could not be set (e.g. the account's
+  // Cron Trigger limit): without it nothing runs, so the page must say so.
+  schedule?: { detail: string; at: string };
 }
 
 const KEY = 'state';

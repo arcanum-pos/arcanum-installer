@@ -4,7 +4,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newSessionCookie } from '../src/auth';
-import { autoUpdateTick } from '../src/auto-update';
+import { autoUpdateStatus, autoUpdateTick } from '../src/auto-update';
 import { AUTO_UPDATE_CRON, inWindow, localTime, nextWindow, nightOf, pickRelease, previousNight } from '../src/auto-update-rules';
 import { INSTALLER_KEY_SECRET, loadState, saveState, sealValue, unsealValue, type InstallerState } from '../src/state';
 import type { Env } from '../src/env';
@@ -173,6 +173,21 @@ describe('the cron', () => {
     await install();
     expect(fakes.cf.schedules.get('arcanum-installer')).toEqual([AUTO_UPDATE_CRON]);
     expect((await loadState(env as never)).installerScript).toBe('arcanum-installer');
+  });
+
+  it('a refused schedule is not silent: the status says the installation does not update itself', async () => {
+    fakes.cf.refuseSchedules = true;
+    await install();
+    const refused = autoUpdateStatus(await loadState(env as never));
+    expect(refused.ok).toBe(false);
+    expect(refused.reason).toBe('schedule');
+    expect(refused.scheduleError).toMatch(/cron triggers/);
+    // Once Cloudflare accepts it (a slot freed, another install or update), the warning goes.
+    fakes.cf.refuseSchedules = false;
+    expect((await call('POST', '/api/step', { id: 'verify' })).body.status).toBe('done');
+    const fixed = autoUpdateStatus(await loadState(env as never));
+    expect(fixed.reason).toBeUndefined();
+    expect(fixed.scheduleError).toBeUndefined();
   });
 
   it('a tick with nothing to do writes nothing', async () => {

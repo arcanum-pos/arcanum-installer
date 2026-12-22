@@ -925,6 +925,8 @@ function renderAuto() {
   if (a.reason === 'selfHosted') lines.push(M.autoSelfHosted);
   if (a.reason === 'channel') lines.push(M.autoDevChannel);
   if (a.reason === 'token') lines.push(M.autoToken);
+  const scheduleLine = a.reason === 'schedule' ? fmt(M.autoSchedule, { detail: a.scheduleError || '' }) : null;
+  if (scheduleLine) lines.push(scheduleLine);
   if (!unsupported) {
     if (a.running) lines.push(fmt(M.autoRunning, { version: a.running.version, at: fmtDate(a.running.startedAt) }));
     else if (a.pending) lines.push(a.pending.installFrom && Date.parse(a.pending.installFrom) > Date.now() ? fmt(M.autoPending, { version: a.pending.version, from: fmtDate(a.pending.installFrom) }) : fmt(M.autoPendingNow, { version: a.pending.version }));
@@ -939,7 +941,7 @@ function renderAuto() {
     if (!a.mailConfigured) lines.push(M.autoNoMail);
   }
   const el = $('[data-auto-lines]'); el.innerHTML = '';
-  for (const text of lines) { const line = document.createElement('p'); line.textContent = text; line.style.margin = '0'; if (text === M.autoToken || text === M.autoPaused) line.className = 'error'; el.append(line); }
+  for (const text of lines) { const line = document.createElement('p'); line.textContent = text; line.style.margin = '0'; if (text === M.autoToken || text === M.autoPaused || text === scheduleLine) line.className = 'error'; el.append(line); }
   $('[data-auto-token]').classList.toggle('hidden', a.reason !== 'token');
   $('[data-auto-resume]').classList.toggle('hidden', a.reason !== 'paused' && a.reason !== 'failed');
   $('[data-auto-settings]').classList.toggle('hidden', unsupported);

@@ -46,7 +46,7 @@ const ownScript = (state: InstallerState) => state.installerScript ?? state.behi
 
 // Why an installation isn't updated by itself, if it isn't. For the console
 // (bff → /installer/api/auto-update) and the page.
-export type AutoUpdateReason = 'notInstalled' | 'selfHosted' | 'channel' | 'token' | 'paused' | 'failed' | 'postponed';
+export type AutoUpdateReason = 'notInstalled' | 'selfHosted' | 'channel' | 'token' | 'schedule' | 'paused' | 'failed' | 'postponed';
 
 export function autoUpdateStatus(state: InstallerState, now = new Date()) {
   const auto = state.autoUpdate ?? {};
@@ -59,7 +59,9 @@ export function autoUpdateStatus(state: InstallerState, now = new Date()) {
         ? 'channel'
         : !tokenRemembered(state)
           ? 'token'
-          : auto.paused
+          : auto.schedule
+            ? 'schedule'
+            : auto.paused
             ? 'paused'
             : auto.failure && !auto.running
               ? 'failed'
@@ -71,6 +73,7 @@ export function autoUpdateStatus(state: InstallerState, now = new Date()) {
     ...(reason ? { reason } : {}),
     ...(postponed ? { postponedUntil: postponed } : {}),
     ...(auto.last ? { lastUpdate: auto.last } : {}),
+    ...(auto.schedule ? { scheduleError: auto.schedule.detail } : {}),
     timeZone: timeZoneOf(state),
     window: { start: `${String(WINDOW.start).padStart(2, '0')}:00`, end: `${String(WINDOW.end).padStart(2, '0')}:00` },
     updatedMail: auto.updatedMail !== false,

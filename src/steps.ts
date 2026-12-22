@@ -299,7 +299,7 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
       throw new Error(s.selfUpdateFailed(messageOf(err, ctx.t)));
     }
     state.installerScript = target.script;
-    await ensureSchedule(cf, accountId, target.script);
+    await ensureSchedule(cf, accountId, target.script, state);
     state.selfUpdate = { from: ctx.env.INSTALLER_RELEASE ?? null, to: release.version, at: new Date().toISOString(), previousDeploymentId: previous?.id ?? null, previousVersionId: previous?.versionId ?? null };
     // Behind Arcanum: the upload may have switched the own address back on.
     if (ctx.viaArcanum && directShouldClose(state)) {
@@ -515,7 +515,7 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
     // install, whose installer the bootstrapper uploaded without one).
     if (ctx.installerScript && (await cf.scriptExists(accountId, ctx.installerScript))) {
       state.installerScript = ctx.installerScript;
-      await ensureSchedule(cf, accountId, ctx.installerScript);
+      await ensureSchedule(cf, accountId, ctx.installerScript, state);
     }
     return { status: 'done', detail: s.verified(release.blueprint.workers.length) };
   }
@@ -524,12 +524,16 @@ export async function runStep(id: string, ctx: StepContext): Promise<StepOutcome
 }
 
 // The installer's own Cron Trigger (automatic updates). Never fails a step:
-// without it the installation simply isn't updated by itself (the page says so).
-async function ensureSchedule(cf: Cloudflare, accountId: string, script: string): Promise<void> {
+// without it the installation isn't updated by itself, which is recorded so
+// the page and the console say so (autoUpdateStatus: reason 'schedule').
+async function ensureSchedule(cf: Cloudflare, accountId: string, script: string, state: InstallerState): Promise<void> {
   try {
     await cf.setSchedules(accountId, script, [AUTO_UPDATE_CRON]);
+    if (state.autoUpdate?.schedule) delete state.autoUpdate.schedule;
   } catch (err) {
-    console.warn('arcanum-installer: could not set its own schedule', (err as Error).message);
+    const detail = (err as Error).message;
+    console.warn('arcanum-installer: could not set its own schedule', detail);
+    state.autoUpdate = { ...state.autoUpdate, schedule: { detail, at: new Date().toISOString() } };
   }
 }
 

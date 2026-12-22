@@ -153,6 +153,7 @@ const nl = {
     autoPaused: 'Automatisch bijwerken staat op pauze na twee mislukte pogingen. Bekijk de fout hierboven en probeer opnieuw (of werk hieronder zelf bij).',
     autoPostponed: 'Uitgesteld tot {until}. Daarna werkt Arcanum zichzelf weer bij, en krijg je een mail.',
     autoBlocked: 'Al {nights} nachten (sinds {since}) was het niet rustig genoeg om bij te werken.',
+    autoSchedule: 'Deze installatie werkt zichzelf niet bij: Cloudflare weigerde de geplande taak van het installatieprogramma ({detail}). Een gratis Cloudflare-account heeft er maximaal 5; verwijder er een in het dashboard en werk daarna opnieuw bij.',
     autoToken: 'Deze installatie werkt zichzelf niet bij: het Cloudflare-token wordt niet onthouden. Plak het token opnieuw onder Geavanceerd → Cloudflare-token, met "onthouden" aangevinkt.',
     autoSelfHosted: 'Automatisch bijwerken komt later voor deze installatievorm (Kubernetes, Docker). Werk tot dan zelf bij met de knop hieronder.',
     autoDevChannel: 'Deze installatie volgt de ontwikkelversies: die worden niet automatisch geïnstalleerd. Werk zelf bij met de knop hieronder.',
