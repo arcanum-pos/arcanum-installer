@@ -27,9 +27,9 @@ beforeEach(async () => {
   const outer = (globalThis.fetch as any).getMockImplementation();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init?: any) => {
     const url = new URL(new Request(input, init).url);
-    if (/^tresjr-[a-z]+:8080$/.test(url.host)) {
+    if (/^arcanum-[a-z]+:8080$/.test(url.host)) {
       if (!running) throw new TypeError('fetch failed');
-      if (url.hostname === 'tresjr-bff' && url.pathname === '/version') return Response.json(running.bff);
+      if (url.hostname === 'arcanum-bff' && url.pathname === '/version') return Response.json(running.bff);
       return Response.json({ status: 'healthy' });
     }
     return outer(input, init);
@@ -45,7 +45,7 @@ function composeUp() {
   const c = compose();
   running = {
     installer: c.services.installer.environment.INSTALLER_RELEASE,
-    bff: { release: c.services['tresjr-bff'].environment.ARCANUM_VERSION, settings: c.services['tresjr-bff'].environment.TRESJR_SETTINGS },
+    bff: { release: c.services['arcanum-bff'].environment.ARCANUM_VERSION, settings: c.services['arcanum-bff'].environment.ARCANUM_SETTINGS },
   };
 }
 
@@ -98,23 +98,23 @@ describe('installing in compose mode', () => {
     expect(written).toMatchObject({ status: 'done', detail: expect.stringContaining('nerdctl compose up -d') });
 
     const c = compose();
-    expect(c.name).toBe('tresjr');
-    expect(c.networks.default.name).toBe('tresjr');
-    expect(Object.keys(c.services).sort()).toEqual(['installer', ...WORKERS.map((w) => `tresjr-${w}`)].sort());
+    expect(c.name).toBe('arcanum');
+    expect(c.networks.default.name).toBe('arcanum');
+    expect(Object.keys(c.services).sort()).toEqual(['installer', ...WORKERS.map((w) => `arcanum-${w}`)].sort());
     for (const w of WORKERS) {
-      const s = c.services[`tresjr-${w}`];
-      expect(s.image, w).toBe(`ghcr.io/arcanum-pos/tresjr-${w}:${NEXT_VERSION}`);
-      expect(s, w).toMatchObject({ container_name: `tresjr-${w}`, restart: 'unless-stopped', read_only: true, cap_drop: ['ALL'] });
+      const s = c.services[`arcanum-${w}`];
+      expect(s.image, w).toBe(`ghcr.io/arcanum-pos/arcanum-${w}:${NEXT_VERSION}`);
+      expect(s, w).toMatchObject({ container_name: `arcanum-${w}`, restart: 'unless-stopped', read_only: true, cap_drop: ['ALL'] });
       expect(s.ports, w).toEqual(w === 'bff' ? ['127.0.0.1:8000:8080'] : undefined);
     }
-    expect(c.services['tresjr-backend'].volumes).toEqual(['tresjr-backend-data:/data']);
-    expect(c.volumes['tresjr-backend-data']).toEqual({ name: 'tresjr-backend-data' });
+    expect(c.services['arcanum-backend'].volumes).toEqual(['arcanum-backend-data:/data']);
+    expect(c.volumes['arcanum-backend-data']).toEqual({ name: 'arcanum-backend-data' });
     // The backend migrates as it starts (no step before it); the bff carries the fingerprint.
-    expect(c.services['tresjr-backend'].environment).toMatchObject({ TRESJR_MIGRATE: '1', TRESJR_VERSION: NEXT_VERSION });
-    expect(c.services['tresjr-bff'].environment.TRESJR_SETTINGS).toMatch(/^[0-9a-f]{16}$/);
-    expect(c.services['tresjr-bff'].environment.FRONTEND_URL).toBe('http://localhost:8000');
+    expect(c.services['arcanum-backend'].environment).toMatchObject({ ARCANUM_MIGRATE: '1', ARCANUM_VERSION: NEXT_VERSION });
+    expect(c.services['arcanum-bff'].environment.ARCANUM_SETTINGS).toMatch(/^[0-9a-f]{16}$/);
+    expect(c.services['arcanum-bff'].environment.FRONTEND_URL).toBe('http://localhost:8000');
     // The installer itself: the release's image, compose mode, its folder — and no engine socket anywhere.
-    expect(c.services.installer).toMatchObject({ image: `ghcr.io/arcanum-pos/tresjr-installer:${NEXT_VERSION}`, container_name: 'tresjr-installer', volumes: ['./:/project', 'installer:/data'] });
+    expect(c.services.installer).toMatchObject({ image: `ghcr.io/arcanum-pos/arcanum-installer:${NEXT_VERSION}`, container_name: 'arcanum-installer', volumes: ['./:/project', 'installer:/data'] });
     expect(c.services.installer.environment).toMatchObject({ INSTALLER_TARGET: 'compose', INSTALLER_RELEASE: NEXT_VERSION, COMPOSE_COMMAND: 'nerdctl compose up -d', BOOTSTRAP_CONFIG: '{"version":1,"target":"docker"}' });
     expect(files['compose.yaml']).not.toContain('docker.sock');
 
@@ -133,7 +133,7 @@ describe('installing in compose mode', () => {
     await step('compose:write');
     expect(files['compose.yaml']).toContain('sec$$ret-$${HOME}-key');
     // As compose reads it ($$ → $): the key as it was given.
-    const mail = JSON.parse(String(compose().services['tresjr-backend'].environment.MAIL_CONFIG).replace(/\$\$/g, '$'));
+    const mail = JSON.parse(String(compose().services['arcanum-backend'].environment.MAIL_CONFIG).replace(/\$\$/g, '$'));
     expect(mail.apiKey).toBe('sec$ret-${HOME}-key');
   });
 
@@ -142,14 +142,14 @@ describe('installing in compose mode', () => {
     for (const id of ['secrets', 'compose:write']) await step(id);
     composeUp();
     for (const id of ['compose:apply', 'verify']) expect((await step(id)).status).toBe('done');
-    const before = compose().services['tresjr-bff'].environment.TRESJR_SETTINGS;
+    const before = compose().services['arcanum-bff'].environment.ARCANUM_SETTINGS;
 
     const mail = await call('POST', '/api/mail', { provider: 'brevo', apiKey: 'xkeysib-brevo-key', fromAddress: 'info@scouts.test' });
     expect(mail.status, JSON.stringify(mail.body)).toBe(200);
     const pending = (await call('GET', '/api/status')).body.steps.filter((s: any) => s.status !== 'done').map((s: any) => s.id);
     expect(pending).toEqual(['compose:write', 'compose:apply', 'verify']);
     await step('compose:write');
-    expect(compose().services['tresjr-bff'].environment.TRESJR_SETTINGS).not.toBe(before);
+    expect(compose().services['arcanum-bff'].environment.ARCANUM_SETTINGS).not.toBe(before);
     // The running one still has the old fingerprint: not applied until compose runs.
     expect((await step('compose:apply')).status).toBe('retry');
     composeUp();

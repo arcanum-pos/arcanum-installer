@@ -51,18 +51,18 @@ beforeEach(async () => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init?: any) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
-    if (/^tresjr-[a-z]+:8080$/.test(url.host)) {
+    if (/^arcanum-[a-z]+:8080$/.test(url.host)) {
       if (!net.up(url.hostname)) throw new TypeError('fetch failed');
-      if (url.hostname === 'tresjr-backend' && url.pathname === '/internal/activity') {
+      if (url.hostname === 'arcanum-backend' && url.pathname === '/internal/activity') {
         net.activityKeys.push(req.headers.get('X-Installer-Key'));
         return net.activity === 404 ? new Response('Not found', { status: 404 }) : Response.json(net.activity);
       }
-      if (url.hostname === 'tresjr-mailer' && url.pathname === '/send') {
+      if (url.hostname === 'arcanum-mailer' && url.pathname === '/send') {
         const body = (await req.json()) as any;
         net.mails.push({ to: body.message.to, subject: body.message.subject, text: body.message.text, auth: req.headers.get('Authorization') });
         return Response.json({ ok: true });
       }
-      if (url.hostname === 'tresjr-bff' && url.pathname === '/version' && net.bffVersion) return Response.json(net.bffVersion);
+      if (url.hostname === 'arcanum-bff' && url.pathname === '/version' && net.bffVersion) return Response.json(net.bffVersion);
       return Response.json({ status: 'healthy' });
     }
     return outer(input, init);
@@ -133,8 +133,8 @@ describe('on Kubernetes', () => {
     api = new FakeKubeApi();
     api.seedInstaller();
   });
-  const kubeEnv = (release = NEXT_VERSION) => ({ ...(env as object), INSTALLER_STATE: countingKv(), KUBE: api.kube(), INSTALLER_DEPLOYMENT: 'tresjr-installer', INSTALLER_RELEASE: release });
-  const envOf = (w: string) => api.get('Secret', `tresjr-${w}-env`)!.stringData as Record<string, string>;
+  const kubeEnv = (release = NEXT_VERSION) => ({ ...(env as object), INSTALLER_STATE: countingKv(), KUBE: api.kube(), INSTALLER_DEPLOYMENT: 'arcanum-installer', INSTALLER_RELEASE: release });
+  const envOf = (w: string) => api.get('Secret', `arcanum-${w}-env`)!.stringData as Record<string, string>;
   async function installed() {
     await configure(() => kubeEnv(undefined as never), 'https://kassa.scouts.test');
     await runAll(() => kubeEnv(undefined as never));
@@ -160,8 +160,8 @@ describe('on Kubernetes', () => {
     await old.runner.idle();
     // The quiet check, over the cluster's network with the shared key.
     expect(net.activityKeys).toEqual([envOf('backend').INSTALLER_INTERNAL_KEY]);
-    const container = api.get('Deployment', 'tresjr-installer')!.spec.template.spec.containers[0];
-    expect(container.image).toBe(`ghcr.io/arcanum-pos/tresjr-installer:${SELF_UPDATE_VERSION}`);
+    const container = api.get('Deployment', 'arcanum-installer')!.spec.template.spec.containers[0];
+    expect(container.image).toBe(`ghcr.io/arcanum-pos/arcanum-installer:${SELF_UPDATE_VERSION}`);
     let state = await loadState(env as never);
     expect(state.steps['installer:self'].status).toBe('done');
     // The old process stops there: no other step ran in it.
@@ -181,7 +181,7 @@ describe('on Kubernetes', () => {
     expect(state.autoUpdate?.running).toBeUndefined();
     expect(state.autoUpdate?.last).toMatchObject({ version: SELF_UPDATE_VERSION, ok: true });
     for (const w of ['mailer', 'devicehub', 'frontends', 'backend', 'bff']) {
-      expect(api.get('Deployment', `tresjr-${w}`)!.spec.template.spec.containers[0].image, w).toBe(`ghcr.io/arcanum-pos/tresjr-${w}:${SELF_UPDATE_VERSION}`);
+      expect(api.get('Deployment', `arcanum-${w}`)!.spec.template.spec.containers[0].image, w).toBe(`ghcr.io/arcanum-pos/arcanum-${w}:${SELF_UPDATE_VERSION}`);
     }
     // The "updated" mail, through the mailer's Service, with its key.
     expect(net.mails.map((m) => m.subject)).toEqual([MESSAGES.nl.auto.mailUpdatedSubject(SELF_UPDATE_VERSION)]);
@@ -199,7 +199,7 @@ describe('on Kubernetes', () => {
     let polls = 0;
     const transport = api.transport;
     api.transport = async (method, path, body) => {
-      if (method === 'GET' && path.endsWith('/deployments/tresjr-backend')) api.ready = ++polls > 3;
+      if (method === 'GET' && path.endsWith('/deployments/arcanum-backend')) api.ready = ++polls > 3;
       const r = await transport(method, path, body);
       api.ready = true;
       return r;
@@ -237,7 +237,7 @@ describe('on Kubernetes', () => {
     net.activity = { openShifts: 0, lastActivityAt: new Date(night(1).getTime() - 10 * 60 * 1000).toISOString() };
     expect((await auto.tick(night(1)))).toMatchObject({ action: 'busy', detail: 'activity' });
     // Unreachable: not quiet.
-    net.up = (h) => h !== 'tresjr-backend';
+    net.up = (h) => h !== 'arcanum-backend';
     expect((await auto.tick(night(2)))).toMatchObject({ action: 'busy', detail: 'unknown' });
     net.up = () => true;
     net.activity = 404;
@@ -285,8 +285,8 @@ describe('with Docker (the socket)', () => {
       return !!c?.State.Running && !c.State.Restarting;
     };
   });
-  const dockerEnv = (release?: string) => ({ ...(env as object), INSTALLER_STATE: countingKv(), DOCKER: engine.docker(), INSTALLER_CONTAINER: 'tresjr-installer', ...(release ? { INSTALLER_RELEASE: release } : {}) });
-  const envOf = (w: string) => Object.fromEntries((engine.get(`tresjr-${w}`)!.Config.Env as string[]).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
+  const dockerEnv = (release?: string) => ({ ...(env as object), INSTALLER_STATE: countingKv(), DOCKER: engine.docker(), INSTALLER_CONTAINER: 'arcanum-installer', ...(release ? { INSTALLER_RELEASE: release } : {}) });
+  const envOf = (w: string) => Object.fromEntries((engine.get(`arcanum-${w}`)!.Config.Env as string[]).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
 
   it('the timer drives an update to the end: images in the background, the helper swaps the installer, the new one goes on', async () => {
     await configure(() => dockerEnv(), 'https://kassa.scouts.test');
@@ -301,7 +301,7 @@ describe('with Docker (the socket)', () => {
     expect(net.activityKeys).toEqual([envOf('backend').INSTALLER_INTERNAL_KEY]);
     let state = await loadState(env as never);
     expect(state.steps['installer:self'].status).toBe('done');
-    expect(engine.get('tresjr-installer-update')?.Config.Image).toBe(`ghcr.io/arcanum-pos/tresjr-installer:${SELF_UPDATE_VERSION}`);
+    expect(engine.get('arcanum-installer-update')?.Config.Image).toBe(`ghcr.io/arcanum-pos/arcanum-installer:${SELF_UPDATE_VERSION}`);
     expect(state.steps.secrets).toBeUndefined();
 
     const fresh = startAutoUpdates(dockerEnv(SELF_UPDATE_VERSION) as unknown as Env, { every: 0, sleep: fast });
@@ -310,7 +310,7 @@ describe('with Docker (the socket)', () => {
     state = await loadState(env as never);
     expect(state.installed?.version).toBe(SELF_UPDATE_VERSION);
     expect(state.autoUpdate?.last).toMatchObject({ version: SELF_UPDATE_VERSION, ok: true });
-    expect(engine.get('tresjr-backend')!.Config.Image).toBe(`ghcr.io/arcanum-pos/tresjr-backend:${SELF_UPDATE_VERSION}`);
+    expect(engine.get('arcanum-backend')!.Config.Image).toBe(`ghcr.io/arcanum-pos/arcanum-backend:${SELF_UPDATE_VERSION}`);
     expect(net.mails.map((m) => m.subject)).toEqual([MESSAGES.nl.auto.mailUpdatedSubject(SELF_UPDATE_VERSION)]);
   });
 });
@@ -336,7 +336,7 @@ describe('compose mode', () => {
   function composeUp() {
     const c = parse(files['compose.yaml']);
     runningInstaller = c.services.installer.environment.INSTALLER_RELEASE;
-    net.bffVersion = { release: c.services['tresjr-bff'].environment.ARCANUM_VERSION, settings: c.services['tresjr-bff'].environment.TRESJR_SETTINGS };
+    net.bffVersion = { release: c.services['arcanum-bff'].environment.ARCANUM_VERSION, settings: c.services['arcanum-bff'].environment.ARCANUM_SETTINGS };
   }
   async function installed() {
     await configure(composeEnv, 'http://localhost:8000');
@@ -363,7 +363,7 @@ describe('compose mode', () => {
     net.activity = { openShifts: 0, lastActivityAt: null };
     expect((await auto.tick(night(1)))?.action).toBe('started');
     await auto.runner.idle();
-    expect(parse(files['compose.yaml']).services['tresjr-backend'].image).toBe(`ghcr.io/arcanum-pos/tresjr-backend:${SELF_UPDATE_VERSION}`);
+    expect(parse(files['compose.yaml']).services['arcanum-backend'].image).toBe(`ghcr.io/arcanum-pos/arcanum-backend:${SELF_UPDATE_VERSION}`);
     let state = await loadState(env as never);
     expect(state.steps['compose:write'].status).toBe('done');
     expect(state.steps['compose:apply']?.status).not.toBe('done');

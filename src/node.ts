@@ -7,14 +7,14 @@
 //   INSTALLER_RELEASE     the release this installer comes from
 //   INSTALLER_DEPLOYMENT  its own Deployment/Service (default <instance>-installer)
 //   BOOTSTRAP_SECRET      the Secret BOOTSTRAP_CONFIG comes from (emptied after the handoff)
-//   STATE_SECRET          the Secret its state lives in (default tresjr-installer-state)
+//   STATE_SECRET          the Secret its state lives in (default arcanum-installer-state)
 //   RELEASES_INDEX_URL    the releases (default arcanum-releases' releases.json)
 //   IMAGE_PREFIX / IMAGE_TAG   where the images come from (a test cluster)
 //   KUBE_API_URL + KUBE_NAMESPACE   outside a cluster: through `kubectl proxy`
 // With Docker or Podman instead (compose.yaml, INSTALLER_TARGET=docker):
 //   DOCKER_SOCKET         the engine's socket (default /var/run/docker.sock; DOCKER_HOST=tcp://… instead)
-//   DOCKER_NETWORK        the network every container joins (default tresjr)
-//   INSTALLER_CONTAINER   its own container (default tresjr-installer)
+//   DOCKER_NETWORK        the network every container joins (default arcanum)
+//   INSTALLER_CONTAINER   its own container (default arcanum-installer)
 //   PUBLISH_BFF           where the bff is published on the machine (default 127.0.0.1:8000)
 //   DATA_DIR              its state and key (default /data); INSTALLER_STATE_KEY made there once if not given
 //   PORT                  to listen on (default 8080)
@@ -61,8 +61,8 @@ export function dockerEnv(environment: NodeJS.ProcessEnv, docker?: Docker): Env 
     BOOTSTRAP_CONFIG: environment.BOOTSTRAP_CONFIG,
     INSTALLER_RELEASE: environment.INSTALLER_RELEASE,
     RELEASES_INDEX_URL: environment.RELEASES_INDEX_URL || DEFAULT_RELEASES_INDEX,
-    DOCKER: docker ?? new Docker(dockerTransport(environment), environment.DOCKER_NETWORK || 'tresjr'),
-    INSTALLER_CONTAINER: environment.INSTALLER_CONTAINER || 'tresjr-installer',
+    DOCKER: docker ?? new Docker(dockerTransport(environment), environment.DOCKER_NETWORK || 'arcanum'),
+    INSTALLER_CONTAINER: environment.INSTALLER_CONTAINER || 'arcanum-installer',
     PUBLISH_BFF: environment.PUBLISH_BFF,
     DOCKER_HOST: environment.DOCKER_HOST,
     IMAGE_PREFIX: environment.IMAGE_PREFIX,
@@ -92,7 +92,7 @@ export function nodeEnv(environment: NodeJS.ProcessEnv, kube?: Kube): Env {
       ? new Kube(proxyTransport(environment.KUBE_API_URL), environment.KUBE_NAMESPACE || 'default')
       : new Kube(inClusterTransport(), inClusterNamespace()));
   return {
-    INSTALLER_STATE: new KubeSecretKV(cluster, environment.STATE_SECRET || 'tresjr-installer-state') as unknown as KVNamespace,
+    INSTALLER_STATE: new KubeSecretKV(cluster, environment.STATE_SECRET || 'arcanum-installer-state') as unknown as KVNamespace,
     INSTALLER_STATE_KEY: environment.INSTALLER_STATE_KEY,
     BOOTSTRAP_CONFIG: environment.BOOTSTRAP_CONFIG,
     INSTALLER_RELEASE: environment.INSTALLER_RELEASE,
@@ -110,5 +110,5 @@ export function start(environment: NodeJS.ProcessEnv = process.env, kube?: Kube)
   // running update up when this process is the new installer.
   const { env } = startAutoUpdates(nodeEnv(environment, kube));
   const port = Number(environment.PORT || 8080);
-  return serve({ fetch: (request) => worker.fetch(request, env), port }, () => console.log(`tresjr installer listening on :${port}`));
+  return serve({ fetch: (request) => worker.fetch(request, env), port }, () => console.log(`arcanum installer listening on :${port}`));
 }

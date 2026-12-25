@@ -14,7 +14,7 @@ import { composeFolder } from '../../src/node/compose-folder';
 
 const dirs: string[] = [];
 const tempDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tresjr-installer-'));
+  const dir = mkdtempSync(join(tmpdir(), 'arcanum-installer-'));
   dirs.push(dir);
   return dir;
 };
@@ -48,11 +48,11 @@ describe('the state in a file', () => {
 describe('the Docker environment', () => {
   it('the state key: made in the volume the first time, the same one after', () => {
     const dir = tempDir();
-    const first = dockerEnv({ DATA_DIR: dir, INSTALLER_TARGET: 'docker' }, new Docker(async () => ({ status: 200, body: null, text: '' }), 'tresjr'));
+    const first = dockerEnv({ DATA_DIR: dir, INSTALLER_TARGET: 'docker' }, new Docker(async () => ({ status: 200, body: null, text: '' }), 'arcanum'));
     expect(first.INSTALLER_STATE_KEY!.length).toBeGreaterThanOrEqual(64);
     expect(readFileSync(join(dir, 'installer-state.key'), 'utf8')).toBe(first.INSTALLER_STATE_KEY);
     expect(dockerEnv({ DATA_DIR: dir }, first.DOCKER).INSTALLER_STATE_KEY).toBe(first.INSTALLER_STATE_KEY);
-    expect(first.INSTALLER_CONTAINER).toBe('tresjr-installer');
+    expect(first.INSTALLER_CONTAINER).toBe('arcanum-installer');
     // One given: that one.
     expect(dockerEnv({ DATA_DIR: dir, INSTALLER_STATE_KEY: 'given' }, first.DOCKER).INSTALLER_STATE_KEY).toBe('given');
   });
@@ -69,7 +69,7 @@ describe('the engine over its socket', () => {
     const seen: string[] = [];
     const server = http.createServer((req, res) => {
       seen.push(`${req.method} ${req.url}`);
-      if (req.url === '/containers/tresjr-bff/json') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ Id: 'abc', State: { Running: true } }));
+      if (req.url === '/containers/arcanum-bff/json') return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ Id: 'abc', State: { Running: true } }));
       if (req.url?.startsWith('/containers/abc/logs')) {
         const text = Buffer.from('listening on :8080\n');
         return res.writeHead(200).end(Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0, text.length]), text]));
@@ -78,11 +78,11 @@ describe('the engine over its socket', () => {
     });
     await new Promise<void>((r) => server.listen(socket, r));
     try {
-      const docker = new Docker(dockerTransport({ DOCKER_SOCKET: socket }), 'tresjr');
-      expect(await docker.inspect('tresjr-bff')).toEqual({ Id: 'abc', State: { Running: true } });
+      const docker = new Docker(dockerTransport({ DOCKER_SOCKET: socket }), 'arcanum');
+      expect(await docker.inspect('arcanum-bff')).toEqual({ Id: 'abc', State: { Running: true } });
       expect(await docker.inspect('nope')).toBeNull();
       expect(await docker.logs('abc')).toBe('listening on :8080');
-      expect(seen).toEqual(['GET /containers/tresjr-bff/json', 'GET /containers/nope/json', 'GET /containers/abc/logs?stdout=true&stderr=true&tail=20']);
+      expect(seen).toEqual(['GET /containers/arcanum-bff/json', 'GET /containers/nope/json', 'GET /containers/abc/logs?stdout=true&stderr=true&tail=20']);
     } finally {
       server.close();
     }
@@ -93,11 +93,11 @@ describe('the engine over its socket', () => {
 describe('compose mode', () => {
   it('writes into the folder as a whole file, readable by its owner only', async () => {
     const dir = tempDir();
-    await composeFolder(dir).write({ 'compose.yaml': 'name: tresjr\n' });
-    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('name: tresjr\n');
+    await composeFolder(dir).write({ 'compose.yaml': 'name: arcanum\n' });
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('name: arcanum\n');
     expect(statSync(join(dir, 'compose.yaml')).mode & 0o777).toBe(0o600);
-    await composeFolder(dir).write({ 'compose.yaml': 'name: tresjr # anew\n' });
-    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('name: tresjr # anew\n');
+    await composeFolder(dir).write({ 'compose.yaml': 'name: arcanum # anew\n' });
+    expect(readFileSync(join(dir, 'compose.yaml'), 'utf8')).toBe('name: arcanum # anew\n');
   });
 
   it('its environment: no engine, the folder, and what it passes on to its next container', () => {

@@ -148,7 +148,7 @@ async function applyOnKubernetes(env: Env, state: InstallerState): Promise<'appl
     try {
       await putUpContainer(ctx, 'arcanum-backend');
     } catch (err) {
-      console.warn('tresjr installer: backend not made anew', (err as Error).message);
+      console.warn('arcanum installer: backend not made anew', (err as Error).message);
       delete state.steps['worker:arcanum-backend'];
       return 'later';
     }

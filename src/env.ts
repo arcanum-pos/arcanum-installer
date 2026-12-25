@@ -57,7 +57,7 @@ export interface Env {
   COMPOSE_COMMAND?: string;
   INSTALLER_ENV?: Record<string, string>;
   // Where the images come from: `<prefix><worker>:<version>` (default
-  // ghcr.io/arcanum-pos/tresjr-), and a tag to use instead of the version
+  // ghcr.io/arcanum-pos/arcanum-), and a tag to use instead of the version
   // (a test cluster with images built on the spot).
   IMAGE_PREFIX?: string;
   IMAGE_TAG?: string;

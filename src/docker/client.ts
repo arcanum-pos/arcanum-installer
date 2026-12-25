@@ -24,7 +24,7 @@ export class DockerError extends Error {
   }
 }
 
-// `ghcr.io/arcanum-pos/tresjr-bff:0.1.70` → fromImage + tag.
+// `ghcr.io/arcanum-pos/arcanum-bff:0.1.70` → fromImage + tag.
 export function splitImage(ref: string): { name: string; tag: string } {
   const at = ref.lastIndexOf(':');
   return at > ref.lastIndexOf('/') ? { name: ref.slice(0, at), tag: ref.slice(at + 1) } : { name: ref, tag: 'latest' };

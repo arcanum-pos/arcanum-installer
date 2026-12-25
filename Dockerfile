@@ -1,7 +1,7 @@
-# tresjr-installer — installs and updates tresjr on a Kubernetes cluster or
+# arcanum-installer — installs and updates arcanum on a Kubernetes cluster or
 # with Docker / Podman (SELF_HOSTING.md): the same installer as on Cloudflare,
 # on Node. On Kubernetes its state is in a Secret and it talks to the cluster
-# with its service account (installed by the Helm chart tresjr-installer);
+# with its service account (installed by the Helm chart arcanum-installer);
 # with compose (INSTALLER_TARGET=docker) its state is in /data and it talks
 # to the engine through its socket. Everything else it does itself.
 # The bundle is plain JavaScript: built once, on the build machine's own
@@ -22,7 +22,7 @@ RUN npm run build:node
 FROM gcr.io/distroless/nodejs24-debian13@sha256:51e7a46572a894c9c7be64145d557fc3f9ae167d52b86aa9dcf8daea99d06e55
 LABEL org.opencontainers.image.source="https://github.com/arcanum-pos/arcanum-installer" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
-      org.opencontainers.image.description="tresjr installer — installs and updates tresjr on Kubernetes or with Docker / Podman"
+      org.opencontainers.image.description="arcanum installer — installs and updates arcanum on Kubernetes or with Docker / Podman"
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
 COPY --from=build --chown=1000:1000 /data /data

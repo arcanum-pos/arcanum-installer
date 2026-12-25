@@ -8,7 +8,7 @@
 import type { InstallContext, WorkerDescriptor } from '../contract';
 import { migrateArgs, objectName, PORT, shortName, workerEnv, type KubeContext } from '../kubernetes/manifests';
 
-export const LABEL = 'be.tresjr';
+export const LABEL = 'be.kaboutersoft.arcanum';
 
 export interface ContainerSpec {
   name: string;
@@ -61,7 +61,7 @@ export async function containerSpec(
     ...(volume ? { Mounts: [{ Type: 'volume', Source: volume, Target: '/data' }] } : {}),
   };
   const digest = await digestOf({ image, envList, volume, publish });
-  const labels = { [`${LABEL}.instance`]: instance.instance, [`${LABEL}.worker`]: short, [`${LABEL}.managed-by`]: 'tresjr-installer', [`${LABEL}.settings`]: digest, [`${LABEL}.version`]: instance.version };
+  const labels = { [`${LABEL}.instance`]: instance.instance, [`${LABEL}.worker`]: short, [`${LABEL}.managed-by`]: 'arcanum-installer', [`${LABEL}.settings`]: digest, [`${LABEL}.version`]: instance.version };
   const config = {
     Image: image,
     Env: envList,

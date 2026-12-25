@@ -24,15 +24,15 @@ export class FakeDockerEngine {
   }
 
   // The installer's own container, as compose.yaml makes it.
-  seedInstaller(name = 'tresjr-installer', image = 'ghcr.io/arcanum-pos/tresjr-installer:0.1.0') {
+  seedInstaller(name = 'arcanum-installer', image = 'ghcr.io/arcanum-pos/arcanum-installer:0.1.0') {
     this.images.add(image);
     const Id = `f00d${'0'.repeat(60)}`;
     this.containers.set(name, {
       Id,
       Name: `/${name}`,
-      Config: { Image: image, Env: ['INSTALLER_TARGET=docker', 'INSTALLER_RELEASE=0.1.0'], Hostname: Id.slice(0, 12), Labels: { 'com.docker.compose.project': 'tresjr' } },
+      Config: { Image: image, Env: ['INSTALLER_TARGET=docker', 'INSTALLER_RELEASE=0.1.0'], Hostname: Id.slice(0, 12), Labels: { 'com.docker.compose.project': 'arcanum' } },
       HostConfig: { Binds: ['/var/run/docker.sock:/var/run/docker.sock'], PortBindings: { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8080' }] } },
-      NetworkSettings: { Networks: { tresjr: { Aliases: ['installer', Id.slice(0, 12)] } } },
+      NetworkSettings: { Networks: { arcanum: { Aliases: ['installer', Id.slice(0, 12)] } } },
       Mounts: [{ Type: 'bind', Source: '/var/run/docker.sock', Destination: '/var/run/docker.sock' }],
       State: { Running: true, Status: 'running' },
     });
@@ -124,7 +124,7 @@ export class FakeDockerEngine {
     return json(500, { message: `fake engine: ${method} ${path} not handled` });
   };
 
-  docker(network = 'tresjr') {
+  docker(network = 'arcanum') {
     return new Docker(this.transport, network);
   }
 

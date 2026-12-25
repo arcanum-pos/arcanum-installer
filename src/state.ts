@@ -217,15 +217,15 @@ const KEY = 'state';
 export const INSTALLER_KEY_SECRET = 'INSTALLER_INTERNAL_KEY';
 
 // Running in a Kubernetes cluster or with Docker (node.ts): it installs
-// there, under the new name (SELF_HOSTING.md: tresjr-…), unless the handoff named it.
+// there, as "arcanum" (arcanum-…), unless the handoff named it.
 function onKubernetes(env: Env, state: InstallerState): InstallerState {
   if (env.KUBE && !state.cloudflare && !state.kubernetes) {
     state.kubernetes = { namespace: env.KUBE.namespace };
-    state.instanceName ??= 'tresjr';
+    state.instanceName ??= 'arcanum';
   }
   if ((env.DOCKER || env.COMPOSE) && !state.cloudflare && !state.docker) {
     state.docker = env.COMPOSE ? { compose: true } : {};
-    state.instanceName ??= 'tresjr';
+    state.instanceName ??= 'arcanum';
   }
   return state;
 }

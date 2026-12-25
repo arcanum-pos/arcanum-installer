@@ -65,7 +65,7 @@ function installerYaml(installer: ComposeInstaller): string {
   const lines = [
     `${INSTALLER_SERVICE}:`,
     `  image: ${q(installer.image)}`,
-    '  container_name: "tresjr-installer"',
+    '  container_name: "arcanum-installer"',
     '  # It writes this folder (as its owner) and keeps its state in its volume.',
     '  user: "0"',
     '  restart: unless-stopped',
@@ -83,7 +83,7 @@ function installerYaml(installer: ComposeInstaller): string {
 }
 
 // The settings' fingerprint: every service as it's written. The bff carries
-// it (TRESJR_SETTINGS) and shows it in /version — the installer sees there
+// it (ARCANUM_SETTINGS) and shows it in /version — the installer sees there
 // that `compose up -d` was run with this file.
 export async function settingsFingerprint(specs: ContainerSpec[], installer: ComposeInstaller): Promise<string> {
   const text = JSON.stringify({ services: specs.map((s) => [s.name, s.digest]).sort(), installer });
@@ -97,12 +97,12 @@ export function composeYaml(specs: ContainerSpec[], installer: ComposeInstaller,
   const services = specs.map((spec) => serviceYaml(spec, { ...envMap(spec.config.Env as string[]), ...(extraEnv[spec.name] ?? {}) }));
   const volumes = specs.filter((s) => s.volume).map((s) => `  ${q(s.volume!)}:\n    name: ${q(s.volume!)}`);
   return [
-    '# tresjr with compose - written by its installer (Instellingen there):',
+    '# arcanum with compose - written by its installer (Instellingen there):',
     '# every container, and the installer itself. Run `compose up -d` in this',
     '# folder after the installer asks you to. Your own additions go in',
     '# compose.override.yaml: this file is written anew.',
     `# It holds the installation's secrets: keep it to yourself. (${LABEL})`,
-    'name: tresjr',
+    'name: arcanum',
     'services:',
     installerYaml(installer),
     ...services,
@@ -111,7 +111,7 @@ export function composeYaml(specs: ContainerSpec[], installer: ComposeInstaller,
     ...volumes,
     'networks:',
     '  default:',
-    '    name: tresjr',
+    '    name: arcanum',
     '',
   ].join('\n');
 }

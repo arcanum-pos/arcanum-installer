@@ -23,7 +23,7 @@ export async function writeCompose(ctx: StepContext): Promise<string> {
   const specs: ContainerSpec[] = [];
   for (const worker of release.blueprint.workers) {
     const { descriptor, context, k, extraEnv } = await prepareWorker(ctx, worker.name);
-    specs.push(await containerSpec(descriptor, context, k, 'tresjr', { extraEnv, publish: publishOf(ctx.env.PUBLISH_BFF || DEFAULT_PUBLISH_BFF) }));
+    specs.push(await containerSpec(descriptor, context, k, 'arcanum', { extraEnv, publish: publishOf(ctx.env.PUBLISH_BFF || DEFAULT_PUBLISH_BFF) }));
   }
   const installer: ComposeInstaller = {
     image: `${ctx.env.IMAGE_PREFIX || DEFAULT_IMAGE_PREFIX}installer:${ctx.env.IMAGE_TAG || release.version}`,
@@ -34,8 +34,8 @@ export async function writeCompose(ctx: StepContext): Promise<string> {
   const k = kubeContext(ctx);
   const extra: Record<string, Record<string, string>> = {
     // No step before it starts: the backend copies its database aside and migrates as it starts.
-    [objectName(k, 'arcanum-backend')]: { TRESJR_MIGRATE: '1', TRESJR_VERSION: release.version, ...(k.restoreFrom ? { TRESJR_RESTORE_FROM: k.restoreFrom } : {}) },
-    [objectName(k, 'arcanum-bff')]: { TRESJR_SETTINGS: fingerprint },
+    [objectName(k, 'arcanum-backend')]: { ARCANUM_MIGRATE: '1', ARCANUM_VERSION: release.version, ...(k.restoreFrom ? { ARCANUM_RESTORE_FROM: k.restoreFrom } : {}) },
+    [objectName(k, 'arcanum-bff')]: { ARCANUM_SETTINGS: fingerprint },
   };
   await ctx.env.COMPOSE.write({ 'compose.yaml': composeYaml(specs, installer, extra) });
   ctx.state.docker = { ...ctx.state.docker, compose: true, fingerprint };

@@ -23,7 +23,7 @@ import { bffSupportsInstaller, installContext, makeSecrets, secretsOf, type Step
 import type { Kube } from './client';
 import { objectName, PORT, shortName, workerManifests, type KubeContext } from './manifests';
 
-export const DEFAULT_IMAGE_PREFIX = 'ghcr.io/arcanum-pos/tresjr-';
+export const DEFAULT_IMAGE_PREFIX = 'ghcr.io/arcanum-pos/arcanum-';
 // The installer's own names (the Helm chart's, compose.yaml's container), unless told otherwise.
 export const installerDeployment = (ctx: { env: { INSTALLER_DEPLOYMENT?: string; INSTALLER_CONTAINER?: string }; state: InstallerState }) =>
   ctx.env.INSTALLER_DEPLOYMENT || ctx.env.INSTALLER_CONTAINER || deployedName(ctx.state, 'arcanum-installer');

@@ -30,7 +30,7 @@ export function localRunner(env: () => Env, sleep: (ms: number) => Promise<void>
         next = (await runnerStep(env())).next;
       } catch (err) {
         // KV, the release, the network: the next tick tries again.
-        console.error('tresjr installer: automatic update', (err as Error).message);
+        console.error('arcanum installer: automatic update', (err as Error).message);
         next = null;
       }
       if (next === null) return;
@@ -64,11 +64,11 @@ export function startAutoUpdates(
   const tick = (now?: Date) =>
     autoUpdateTick(env, now).then(
       (r) => {
-        if (r.action !== 'none') console.log('tresjr installer: automatic update', r.action, r.detail ?? '');
+        if (r.action !== 'none') console.log('arcanum installer: automatic update', r.action, r.detail ?? '');
         return r;
       },
       (err: Error) => {
-        console.error('tresjr installer: automatic update tick failed', err.message);
+        console.error('arcanum installer: automatic update tick failed', err.message);
         return undefined;
       }
     );

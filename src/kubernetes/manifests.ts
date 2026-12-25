@@ -17,12 +17,12 @@
 import { envBinding, ownInstanceVars, type InstallContext, type WorkerDescriptor } from '../contract';
 
 export const PORT = 8080;
-export const MANAGED_BY = 'tresjr-installer';
+export const MANAGED_BY = 'arcanum-installer';
 
 export interface KubeContext {
   // The prefix of every name (state.ts INSTANCE_NAME): `<instance>-bff` …
   instance: string;
-  // The release's image for a Worker, e.g. ghcr.io/arcanum-pos/tresjr-bff:0.1.70.
+  // The release's image for a Worker, e.g. ghcr.io/arcanum-pos/arcanum-bff:0.1.70.
   image: (short: string) => string;
   version: string;
   storageSize?: string;
@@ -39,7 +39,7 @@ export const serviceUrl = (kube: KubeContext, logical: string) => `http://${obje
 const labels = (kube: KubeContext, logical: string) => ({
   'app.kubernetes.io/name': shortName(logical),
   'app.kubernetes.io/instance': kube.instance,
-  'app.kubernetes.io/part-of': 'tresjr',
+  'app.kubernetes.io/part-of': 'arcanum',
   'app.kubernetes.io/managed-by': MANAGED_BY,
 });
 
@@ -133,7 +133,7 @@ export async function workerManifests(descriptor: WorkerDescriptor, ctx: Install
       strategy: data ? { type: 'Recreate' } : { type: 'RollingUpdate' },
       selector: { matchLabels: { 'app.kubernetes.io/name': short, 'app.kubernetes.io/instance': kube.instance } },
       template: {
-        metadata: { labels: labels(kube, descriptor.name), annotations: { 'tresjr/settings': await digest(env), 'tresjr/version': kube.version } },
+        metadata: { labels: labels(kube, descriptor.name), annotations: { 'arcanum/settings': await digest(env), 'arcanum/version': kube.version } },
         spec: {
           automountServiceAccountToken: false,
           securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },

@@ -80,23 +80,23 @@ export class FakeKubeApi {
     return { status: 405, body: { message: method } };
   };
 
-  kube(namespace = 'tresjr') {
+  kube(namespace = 'arcanum') {
     return new Kube(this.transport, namespace);
   }
 
-  get(kind: string, name: string, namespace = 'tresjr'): Obj | undefined {
+  get(kind: string, name: string, namespace = 'arcanum'): Obj | undefined {
     const plural: Record<string, string> = { Secret: 'secrets', Service: 'services', PersistentVolumeClaim: 'persistentvolumeclaims', Deployment: 'deployments' };
     const base = kind === 'Deployment' ? `/apis/apps/v1` : '/api/v1';
     return this.objects.get(`${base}/namespaces/${namespace}/${plural[kind]}/${name}`);
   }
 
   // A Deployment as the Helm chart makes the installer's.
-  seedInstaller(name = 'tresjr-installer') {
-    this.objects.set(`/apis/apps/v1/namespaces/tresjr/deployments/${name}`, {
+  seedInstaller(name = 'arcanum-installer') {
+    this.objects.set(`/apis/apps/v1/namespaces/arcanum/deployments/${name}`, {
       apiVersion: 'apps/v1',
       kind: 'Deployment',
       metadata: { name, generation: 1, resourceVersion: '1' },
-      spec: { replicas: 1, template: { spec: { containers: [{ name: 'installer', image: 'ghcr.io/arcanum-pos/tresjr-installer:0.1.1' }] } } },
+      spec: { replicas: 1, template: { spec: { containers: [{ name: 'installer', image: 'ghcr.io/arcanum-pos/arcanum-installer:0.1.1' }] } } },
     });
   }
 }

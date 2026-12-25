@@ -28,7 +28,7 @@ beforeEach(async () => {
   const outer = (globalThis.fetch as any).getMockImplementation();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: any, init?: any) => {
     const url = new URL(new Request(input, init).url);
-    if (/^tresjr-[a-z]+:8080$/.test(url.host)) {
+    if (/^arcanum-[a-z]+:8080$/.test(url.host)) {
       const c = engine.get(url.hostname);
       if (!c?.State.Running || c.State.Restarting) throw new TypeError('fetch failed');
       reached.push(`${url.hostname}${url.pathname}`);
@@ -40,7 +40,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const dockerEnv = () => ({ ...(env as object), DOCKER: engine.docker(), INSTALLER_CONTAINER: 'tresjr-installer' });
+const dockerEnv = () => ({ ...(env as object), DOCKER: engine.docker(), INSTALLER_CONTAINER: 'arcanum-installer' });
 
 async function call(method: string, path: string, body?: unknown) {
   const res = await worker.fetch(
@@ -76,7 +76,7 @@ async function runAll() {
 }
 
 const WORKERS = ['mailer', 'devicehub', 'frontends', 'backend', 'bff'];
-const image = (w: string, version = NEXT_VERSION) => `ghcr.io/arcanum-pos/tresjr-${w}:${version}`;
+const image = (w: string, version = NEXT_VERSION) => `ghcr.io/arcanum-pos/arcanum-${w}:${version}`;
 
 describe('installing with Docker', () => {
   it('the steps: no Cloudflare in sight; the public address and where the bff is published', async () => {
@@ -94,37 +94,37 @@ describe('installing with Docker', () => {
     const run = await runAll();
     expect(run.stoppedAt, JSON.stringify(run.outcomes)).toBeNull();
     for (const w of WORKERS) {
-      const c = engine.get(`tresjr-${w}`)!;
+      const c = engine.get(`arcanum-${w}`)!;
       expect(c.Config.Image, w).toBe(image(w));
       expect(c.State.Running, w).toBe(true);
-      expect(c.NetworkSettings.Networks.tresjr.Aliases, w).toContain(`tresjr-${w}`);
+      expect(c.NetworkSettings.Networks.arcanum.Aliases, w).toContain(`arcanum-${w}`);
       expect(c.HostConfig, w).toMatchObject({ RestartPolicy: { Name: 'unless-stopped' }, ReadonlyRootfs: true, CapDrop: ['ALL'] });
       expect(c.HostConfig.PortBindings, w).toEqual(w === 'bff' ? { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8000' }] } : undefined);
     }
-    expect([...engine.volumes].sort()).toEqual(['tresjr-backend-data', 'tresjr-bff-data', 'tresjr-devicehub-data']);
-    expect(engine.get('tresjr-backend')!.Mounts).toEqual([{ Type: 'volume', Source: 'tresjr-backend-data', Destination: '/data' }]);
+    expect([...engine.volumes].sort()).toEqual(['arcanum-backend-data', 'arcanum-bff-data', 'arcanum-devicehub-data']);
+    expect(engine.get('arcanum-backend')!.Mounts).toEqual([{ Type: 'volume', Source: 'arcanum-backend-data', Destination: '/data' }]);
     // Downloaded once each; the backend's database updated before it started.
     expect(engine.log.filter((l) => l.startsWith('pull')).sort()).toEqual(WORKERS.map((w) => `pull ${image(w)}`).sort());
-    const backend = engine.log.indexOf(`create tresjr-backend ${image('backend')}`);
-    expect(engine.log.indexOf(`create tresjr-backend-migrate ${image('backend')}`)).toBeLessThan(backend);
-    expect(engine.log).toContain('remove tresjr-backend-migrate');
+    const backend = engine.log.indexOf(`create arcanum-backend ${image('backend')}`);
+    expect(engine.log.indexOf(`create arcanum-backend-migrate ${image('backend')}`)).toBeLessThan(backend);
+    expect(engine.log).toContain('remove arcanum-backend-migrate');
     // The same settings as on Kubernetes.
-    expect(engine.envOf('tresjr-backend').INTERNAL_API_KEY).toBe(engine.envOf('tresjr-devicehub').INTERNAL_API_KEY);
-    expect(engine.envOf('tresjr-bff')).toMatchObject({ FRONTEND_URL: 'https://kassa.scouts.test', BACKEND_URL: 'http://tresjr-backend:8080', INSTALLER_URL: 'http://tresjr-installer:8080' });
-    expect(engine.envOf('tresjr-backend')).toMatchObject({ ORG_CREATION: 'single', INSTANCE_ADMIN_EMAILS: 'bert@scouts.test', BACKEND_DB: '/data/backend.db' });
-    expect(reached).toContain('tresjr-bff/health');
+    expect(engine.envOf('arcanum-backend').INTERNAL_API_KEY).toBe(engine.envOf('arcanum-devicehub').INTERNAL_API_KEY);
+    expect(engine.envOf('arcanum-bff')).toMatchObject({ FRONTEND_URL: 'https://kassa.scouts.test', BACKEND_URL: 'http://arcanum-backend:8080', INSTALLER_URL: 'http://arcanum-installer:8080' });
+    expect(engine.envOf('arcanum-backend')).toMatchObject({ ORG_CREATION: 'single', INSTANCE_ADMIN_EMAILS: 'bert@scouts.test', BACKEND_DB: '/data/backend.db' });
+    expect(reached).toContain('arcanum-bff/health');
     expect((await call('GET', '/api/status')).body.installed.version).toBe(NEXT_VERSION);
     // Again: nothing changed, nothing made anew.
-    const ids = WORKERS.map((w) => engine.get(`tresjr-${w}`)!.Id);
+    const ids = WORKERS.map((w) => engine.get(`arcanum-${w}`)!.Id);
     expect((await runAll()).stoppedAt).toBeNull();
-    expect(WORKERS.map((w) => engine.get(`tresjr-${w}`)!.Id)).toEqual(ids);
+    expect(WORKERS.map((w) => engine.get(`arcanum-${w}`)!.Id)).toEqual(ids);
   });
 
   it("a database update that fails: the old backend runs on, and the step says why", async () => {
     await configure();
     await runAll();
-    const old = engine.get('tresjr-backend')!.Id;
-    engine.exitCodes['tresjr-backend-migrate'] = 1;
+    const old = engine.get('arcanum-backend')!.Id;
+    engine.exitCodes['arcanum-backend-migrate'] = 1;
     // Another admin: the backend needs new settings, so a new container (and the update first).
     // The setting is kept; the backend gets it with the next Install.
     const res = await call('POST', '/api/admins', { emails: 'bert@scouts.test, an@scouts.test' });
@@ -135,15 +135,15 @@ describe('installing with Docker', () => {
     expect(step.status).toBe('failed');
     expect(step.detail).toContain('the database update failed (exit 1)');
     expect(step.detail).toContain('migration 0041 failed');
-    expect(engine.get('tresjr-backend')!.Id).toBe(old);
-    expect(engine.get('tresjr-backend')!.State.Running).toBe(true);
-    expect(engine.get('tresjr-backend-migrate')).toBeUndefined();
+    expect(engine.get('arcanum-backend')!.Id).toBe(old);
+    expect(engine.get('arcanum-backend')!.State.Running).toBe(true);
+    expect(engine.get('arcanum-backend-migrate')).toBeUndefined();
   });
 
   it("a container that keeps crashing, an image that can't be downloaded: the step says why", async () => {
     await configure();
     await call('POST', '/api/step', { id: 'secrets' });
-    engine.crashing['tresjr-mailer'] = 'Error: MAILER_INTERNAL_KEY is required';
+    engine.crashing['arcanum-mailer'] = 'Error: MAILER_INTERNAL_KEY is required';
     let r: any;
     for (let i = 0; i < 4; i++) r = (await call('POST', '/api/step', { id: 'worker:arcanum-mailer' })).body;
     expect(r.status).toBe('retry');
@@ -160,12 +160,12 @@ describe('installing with Docker', () => {
   it('a setting changed once installed: the backend made anew with it, the others left alone', async () => {
     await configure();
     await runAll();
-    const before = Object.fromEntries(WORKERS.map((w) => [w, engine.get(`tresjr-${w}`)!.Id]));
+    const before = Object.fromEntries(WORKERS.map((w) => [w, engine.get(`arcanum-${w}`)!.Id]));
     const res = await call('POST', '/api/admins', { emails: 'bert@scouts.test, an@scouts.test' });
     expect(res.body.adminsApplied).toBe('applied');
-    expect(engine.envOf('tresjr-backend').INSTANCE_ADMIN_EMAILS).toBe('bert@scouts.test, an@scouts.test');
-    expect(engine.get('tresjr-backend')!.Id).not.toBe(before.backend);
-    for (const w of WORKERS.filter((x) => x !== 'backend')) expect(engine.get(`tresjr-${w}`)!.Id, w).toBe(before[w]);
+    expect(engine.envOf('arcanum-backend').INSTANCE_ADMIN_EMAILS).toBe('bert@scouts.test, an@scouts.test');
+    expect(engine.get('arcanum-backend')!.Id).not.toBe(before.backend);
+    for (const w of WORKERS.filter((x) => x !== 'backend')) expect(engine.get(`arcanum-${w}`)!.Id, w).toBe(before[w]);
   });
 
   it("an update with a newer installer: a helper of the new image swaps the installer's container", async () => {
@@ -176,8 +176,8 @@ describe('installing with Docker', () => {
     expect(chosen.body.steps[0].id).toBe('installer:self');
     expect((await call('POST', '/api/step', { id: 'installer:self' })).body.status).toBe('retry');
     expect((await call('POST', '/api/step', { id: 'installer:self' })).body.status).toBe('done');
-    const helper = engine.get('tresjr-installer-update')!;
-    expect(helper.Config).toMatchObject({ Image: image('installer', SELF_UPDATE_VERSION), User: '0', Cmd: ['dist/node.mjs', 'replace-installer', 'tresjr-installer', image('installer', SELF_UPDATE_VERSION), SELF_UPDATE_VERSION] });
+    const helper = engine.get('arcanum-installer-update')!;
+    expect(helper.Config).toMatchObject({ Image: image('installer', SELF_UPDATE_VERSION), User: '0', Cmd: ['dist/node.mjs', 'replace-installer', 'arcanum-installer', image('installer', SELF_UPDATE_VERSION), SELF_UPDATE_VERSION] });
     expect(helper.HostConfig.Binds).toEqual(['/var/run/docker.sock:/var/run/docker.sock']);
     expect(helper.State.Running).toBe(true);
   });
@@ -186,26 +186,26 @@ describe('installing with Docker', () => {
 describe("the installer's own update (replace-installer, in the helper)", () => {
   it('the same container - settings, socket, ports, network, compose labels - of the new image', async () => {
     const docker = engine.docker('');
-    engine.images.add('ghcr.io/arcanum-pos/tresjr-installer:0.2.0');
-    await replaceInstaller(docker, 'tresjr-installer', 'ghcr.io/arcanum-pos/tresjr-installer:0.2.0', '0.2.0', 0);
-    const c = engine.get('tresjr-installer')!;
-    expect(c.Config.Image).toBe('ghcr.io/arcanum-pos/tresjr-installer:0.2.0');
+    engine.images.add('ghcr.io/arcanum-pos/arcanum-installer:0.2.0');
+    await replaceInstaller(docker, 'arcanum-installer', 'ghcr.io/arcanum-pos/arcanum-installer:0.2.0', '0.2.0', 0);
+    const c = engine.get('arcanum-installer')!;
+    expect(c.Config.Image).toBe('ghcr.io/arcanum-pos/arcanum-installer:0.2.0');
     expect(c.Config.Env).toEqual(['INSTALLER_TARGET=docker', 'INSTALLER_RELEASE=0.2.0']);
-    expect(c.Config.Labels).toEqual({ 'com.docker.compose.project': 'tresjr' });
+    expect(c.Config.Labels).toEqual({ 'com.docker.compose.project': 'arcanum' });
     expect(c.Config.Hostname).toBeUndefined();
     expect(c.HostConfig.Binds).toEqual(['/var/run/docker.sock:/var/run/docker.sock']);
     expect(c.HostConfig.PortBindings).toEqual({ '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8080' }] });
-    expect(c.NetworkSettings.Networks.tresjr.Aliases).toContain('installer');
+    expect(c.NetworkSettings.Networks.arcanum.Aliases).toContain('installer');
     expect(c.State.Running).toBe(true);
-    expect(engine.get('tresjr-installer-previous')).toBeUndefined();
+    expect(engine.get('arcanum-installer-previous')).toBeUndefined();
   });
 
   it("a new one that can't be made: the old one back, under its name, running", async () => {
     const docker = engine.docker('');
-    const old = engine.get('tresjr-installer')!.Id;
-    await expect(replaceInstaller(docker, 'tresjr-installer', 'ghcr.io/arcanum-pos/tresjr-installer:missing', '9.9.9', 0)).rejects.toThrow(/No such image/);
-    expect(engine.get('tresjr-installer')!.Id).toBe(old);
-    expect(engine.get('tresjr-installer')!.State.Running).toBe(true);
+    const old = engine.get('arcanum-installer')!.Id;
+    await expect(replaceInstaller(docker, 'arcanum-installer', 'ghcr.io/arcanum-pos/arcanum-installer:missing', '9.9.9', 0)).rejects.toThrow(/No such image/);
+    expect(engine.get('arcanum-installer')!.Id).toBe(old);
+    expect(engine.get('arcanum-installer')!.State.Running).toBe(true);
   });
 });
 
@@ -220,20 +220,20 @@ describe('the container spec', () => {
   it('a change of settings is a new digest; the same settings the same one', async () => {
     const descriptor = { name: 'arcanum-mailer', bindings: [], env: { A: { kind: 'var', source: 'fixed', value: 'x' } } } as any;
     const ctx = { secrets: {}, vars: {} } as any;
-    const k = { instance: 'tresjr', image: (s: string) => `img/${s}:1`, version: '1' };
-    const a = await containerSpec(descriptor, ctx, k, 'tresjr');
-    expect((await containerSpec(descriptor, ctx, k, 'tresjr')).digest).toBe(a.digest);
-    expect((await containerSpec(descriptor, ctx, { ...k, image: (s: string) => `img/${s}:2` }, 'tresjr')).digest).not.toBe(a.digest);
+    const k = { instance: 'arcanum', image: (s: string) => `img/${s}:1`, version: '1' };
+    const a = await containerSpec(descriptor, ctx, k, 'arcanum');
+    expect((await containerSpec(descriptor, ctx, k, 'arcanum')).digest).toBe(a.digest);
+    expect((await containerSpec(descriptor, ctx, { ...k, image: (s: string) => `img/${s}:2` }, 'arcanum')).digest).not.toBe(a.digest);
     expect(a.volume).toBeUndefined();
     expect(a.migrate).toBeUndefined();
   });
 
   it("the backend's one-off migrate container: no shell (distroless) - arguments to the image's node, its files copied aside first", async () => {
     const descriptor = { name: 'arcanum-backend', bindings: [{ type: 'd1', name: 'DB' }], env: {} } as any;
-    const k = { instance: 'tresjr', image: (s: string) => `img/${s}:0.1.70`, version: '0.1.70' };
-    const spec = await containerSpec(descriptor, { secrets: {}, vars: {} } as any, k, 'tresjr');
+    const k = { instance: 'arcanum', image: (s: string) => `img/${s}:0.1.70`, version: '0.1.70' };
+    const spec = await containerSpec(descriptor, { secrets: {}, vars: {} } as any, k, 'arcanum');
     expect(spec.migrate).toMatchObject({ Image: 'img/backend:0.1.70', Cmd: ['dist/node.mjs', 'migrate', '--backup-as', '0.1.70', '--reset-login'] });
-    const back = await containerSpec(descriptor, { secrets: {}, vars: {} } as any, { ...k, restoreFrom: '0.1.71' }, 'tresjr');
+    const back = await containerSpec(descriptor, { secrets: {}, vars: {} } as any, { ...k, restoreFrom: '0.1.71' }, 'arcanum');
     expect(back.migrate?.Cmd).toEqual(['dist/node.mjs', 'migrate', '--restore-from', '0.1.71', '--reset-login']);
   });
 });
@@ -263,7 +263,7 @@ describe('the handoff for a Docker installation', () => {
     expect(state.docker).toEqual({});
     expect(state.kubernetes).toBeUndefined();
     expect(state.cloudflare).toBeUndefined();
-    expect(state.instanceName).toBe('tresjr');
+    expect(state.instanceName).toBe('arcanum');
     expect(state.login).toMatchObject({ issuer: 'https://login.test', clientId: 'arc_docker' });
     // Not twice.
     expect((await post(cfg, 'DOCKER-HANDOFF-1')).status).toBe(410);

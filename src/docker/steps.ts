@@ -75,7 +75,7 @@ export async function putUpContainer(ctx: StepContext, name: string): Promise<St
 
   const waiting = await ensureImage(docker, spec.image);
   if (waiting) return { status: 'retry', detail: waiting };
-  const labels = { [`${LABEL}.instance`]: k.instance, [`${LABEL}.managed-by`]: 'tresjr-installer' };
+  const labels = { [`${LABEL}.instance`]: k.instance, [`${LABEL}.managed-by`]: 'arcanum-installer' };
   if (spec.volume) await docker.volume(spec.volume, labels);
   if (current) await docker.stop(current.Id);
   if (spec.migrate) {
@@ -117,7 +117,7 @@ async function updateInstaller(ctx: StepContext): Promise<StepOutcome> {
     // The image's own entrypoint is node (distroless; an Alpine one adds it).
     Cmd: ['dist/node.mjs', 'replace-installer', name, image, release.version],
     Env: ctx.env.DOCKER_HOST ? [`DOCKER_HOST=${ctx.env.DOCKER_HOST}`] : [],
-    Labels: { [`${LABEL}.managed-by`]: 'tresjr-installer', [`${LABEL}.job`]: 'update-installer' },
+    Labels: { [`${LABEL}.managed-by`]: 'arcanum-installer', [`${LABEL}.job`]: 'update-installer' },
     HostConfig: { ...(socket ? { Binds: [`${socket}:/var/run/docker.sock`] } : {}), NetworkMode: docker.network },
   });
   await docker.start(id);

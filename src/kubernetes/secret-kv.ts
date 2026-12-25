@@ -52,7 +52,7 @@ export class KubeSecretKV {
       const { conflict } = await this.kube.replace({
         apiVersion: 'v1',
         kind: 'Secret',
-        metadata: { name: this.name, ...(secret ? { resourceVersion: secret.metadata.resourceVersion, labels: secret.metadata.labels } : { labels: { 'app.kubernetes.io/part-of': 'tresjr' } }) },
+        metadata: { name: this.name, ...(secret ? { resourceVersion: secret.metadata.resourceVersion, labels: secret.metadata.labels } : { labels: { 'app.kubernetes.io/part-of': 'arcanum' } }) },
         type: 'Opaque',
         data,
       });
