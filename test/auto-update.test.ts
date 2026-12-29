@@ -569,8 +569,13 @@ describe('the runner (a Durable Object: the steps back to back)', () => {
     const h = harness({ runner: true });
     await useRunner(h);
     expect((await autoUpdateTick(h.env, night())).detail).toBe(SELF_UPDATE_VERSION);
-    await until(async () => ((await alarmAt()) ?? 0) > Date.now() + 5_000);
-    const wait = (await alarmAt())! - Date.now();
+    // One reading, and not the 60 s safety alarm that is set while a step
+    // runs: a second reading could find the next step's alarm, due at once.
+    let wait = 0;
+    await until(async () => {
+      wait = ((await alarmAt()) ?? 0) - Date.now();
+      return wait > 5_000 && wait < 30_000;
+    });
     expect(wait).toBeGreaterThan(10_000);
     expect(wait).toBeLessThanOrEqual(15_000);
     const s = await loadState(env as never);
